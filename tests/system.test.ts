@@ -158,6 +158,7 @@ describe('learner mistakes have physical consequences', () => {
     const sim = build('4S', { extra: [['gmcb_out_l', 'gmcb_out_n']] });
     const s = energise(sim, 2);
     expect(s.active).toContain('acShortTripped');
+    expect(s.active).not.toContain('lnSwapped');
     expect(s.switches.gridBreaker).toBe(false);
   });
 

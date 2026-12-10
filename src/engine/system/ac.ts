@@ -88,13 +88,16 @@ export function analyseAc(inp: AcInput): AcResult {
     faults.push('inverterOutputShort');
 
   // ---- grid at inverter
-  const gridAtInverter = supplyLive && nets.same('inv_grid_l', 'sup_l') && nets.same('inv_grid_n', 'sup_n');
-  const gridAtInverterSwapped = supplyLive && nets.same('inv_grid_l', 'sup_n') && nets.same('inv_grid_n', 'sup_l');
+  // A source whose L and N are in one net is shorted, so it feeds nothing.
+  const supplyHealthy = supplyLive && !nets.same('sup_l', 'sup_n');
+  const gridAtInverter = supplyHealthy && nets.same('inv_grid_l', 'sup_l') && nets.same('inv_grid_n', 'sup_n');
+  const gridAtInverterSwapped = supplyHealthy && nets.same('inv_grid_l', 'sup_n') && nets.same('inv_grid_n', 'sup_l');
 
   // ---- distribution board
   let dbFeed: Feed = 'none';
   let dbSwapped = false;
   const fedBy = (l: string, n: string) => {
+    if (nets.same(l, n)) return null;
     if (nets.same('db_l', l) && nets.same('db_n', n)) return 'ok';
     if (nets.same('db_l', n) && nets.same('db_n', l)) return 'swapped';
     return null;
