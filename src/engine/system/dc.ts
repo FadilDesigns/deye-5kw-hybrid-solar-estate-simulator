@@ -91,7 +91,7 @@ export class PvArray {
     const c = new Circuit();
     for (const m of this.modules) m.addToCircuit(c, `${m.id}_p`, `${m.id}_n`, env);
     stampWiring(c, wires, sw, isPvDomain);
-    c.resistor('inv_pv1_p', 'inv_pv1_n', 1e7, 'inv_pv_bleed');
+    c.resistor('inv_mppt_p', 'inv_mppt_n', 1e7, 'inv_pv_bleed');
     return c;
   }
 
@@ -112,7 +112,9 @@ export class PvArray {
     const c = this.build(wires, sw, env);
     this.warm = undefined;
     const r = this.run(c);
+    // What a meter on the inverter PV terminals reads, and what the MPPT sees behind the DC switch.
     const voc = c.voltage(r, 'inv_pv1_p') - c.voltage(r, 'inv_pv1_n');
+    const vocMppt = c.voltage(r, 'inv_mppt_p') - c.voltage(r, 'inv_mppt_n');
     // A module delivering current with the inverter open means a short or a circulating loop.
     let circulating = 0;
     for (const m of this.modules) {
@@ -123,23 +125,24 @@ export class PvArray {
       this.modules.map((m) => [m.id, c.voltage(r, `${m.id}_p`) - c.voltage(r, `${m.id}_n`)]),
     );
     const terminalV = (id: string) => c.voltage(r, id);
-    return { voc, circulating, moduleVoltages, terminalV, converged: r.converged };
+    return { voc, vocMppt, circulating, moduleVoltages, terminalV, converged: r.converged };
   }
 
   /** Array current into the inverter when it holds its PV input at v. */
-  pointAt(wires: Wire[], sw: Partial<SwitchState>, env: Environment, v: number): PvPoint {
+  pointAt(wires: Wire[], sw: Partial<SwitchState>, env: Environment, v: number, atTerminals = false): PvPoint {
     const c = this.build(wires, sw, env);
-    c.voltageSource('inv_pv1_p', 'inv_pv1_n', v, 'mppt');
+    if (atTerminals) c.voltageSource('inv_pv1_p', 'inv_pv1_n', v, 'mppt');
+    else c.voltageSource('inv_mppt_p', 'inv_mppt_n', v, 'mppt');
     const r = this.run(c);
     const i = -(r.sourceCurrent.get('mppt') ?? 0);
     return { v, i, p: v * i };
   }
 
-  /** I-V curve at the inverter terminals, for the learner's curve tracer. */
+  /** I-V curve at the inverter PV terminals (curve tracer clipped on there, DC switch open). */
   ivCurve(wires: Wire[], sw: Partial<SwitchState>, env: Environment, vMax: number, n = 60): PvPoint[] {
     this.warm = undefined;
     const pts: PvPoint[] = [];
-    for (let k = 0; k <= n; k++) pts.push(this.pointAt(wires, sw, env, (vMax * k) / n));
+    for (let k = 0; k <= n; k++) pts.push(this.pointAt(wires, sw, env, (vMax * k) / n, true));
     return pts;
   }
 }
@@ -168,8 +171,7 @@ export class Mppt {
     opts: { global: boolean; powerLimit: number; voc?: number },
   ): MpptResult {
     const P = INVERTER.pv;
-    const oc = opts.voc !== undefined ? { voc: opts.voc } : array.openCircuit(wires, sw, env);
-    const voc = oc.voc;
+    const voc = opts.voc ?? array.openCircuit(wires, sw, env).vocMppt;
     const zero = { v: voc, i: 0, p: 0 };
     if (voc < -1) return { state: 'reverse', point: zero, voc, available: 0 };
     if (voc > P.maxInputVoltage.value) return { state: 'over-voltage', point: zero, voc, available: 0 };

@@ -15,6 +15,8 @@ export interface AcInput {
   /** Inverter backup output is energised. */
   inverterOutputOn: boolean;
   inverterOutputVoltage: number;
+  /** Changeover selector: automatic (inverter preferred) or forced to one side. */
+  changeoverMode?: 'auto' | 'inverter' | 'grid';
 }
 
 export type Feed = 'inverter' | 'grid' | 'none';
@@ -51,7 +53,11 @@ export function analyseAc(inp: AcInput): AcResult {
     supplyLive &&
     ((pre.same('ats_grid_l', 'sup_l') && pre.same('ats_grid_n', 'sup_n')) ||
       (pre.same('ats_grid_l', 'sup_n') && pre.same('ats_grid_n', 'sup_l')));
-  const changeoverPosition = invSideLive ? 'inverter' : gridSideLive ? 'grid' : 'none';
+  const mode = inp.changeoverMode ?? 'auto';
+  const changeoverPosition: AcResult['changeoverPosition'] =
+    mode === 'inverter' ? (invSideLive ? 'inverter' : 'none')
+    : mode === 'grid' ? (gridSideLive ? 'grid' : 'none')
+    : invSideLive ? 'inverter' : gridSideLive ? 'grid' : 'none';
   const atsLinks =
     changeoverPosition === 'none'
       ? []

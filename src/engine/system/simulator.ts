@@ -22,6 +22,7 @@ export interface Settings {
   maxDischargeCurrentA: number;
   /** MPPT global scan (finds the true peak under partial shade). */
   mpptGlobalScan: boolean;
+  changeoverMode: 'auto' | 'inverter' | 'grid';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -33,6 +34,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maxChargeCurrentA: INVERTER.battery.maxChargeCurrent.value,
   maxDischargeCurrentA: INVERTER.battery.maxDischargeCurrent.value,
   mpptGlobalScan: true,
+  changeoverMode: 'auto',
 };
 
 export interface Load {
@@ -222,21 +224,23 @@ export class Simulator {
     const g = this.conditions.gridVoltage;
     const gridInWindow = g >= INVERTER.ac.gridVoltageLow.value && g <= INVERTER.ac.gridVoltageHigh.value;
     const pass1 = analyseAc({
-      wires: this.wires, sw, gridVoltage: g, gridInWindow, inverterOutputOn: false, inverterOutputVoltage: 0,
+      wires: this.wires, sw, gridVoltage: g, gridInWindow, inverterOutputOn: false, inverterOutputVoltage: 0, changeoverMode: this.settings.changeoverMode,
     });
     const gridOk = pass1.gridAtInverter && gridInWindow;
     if (pass1.gridAtInverter && !gridInWindow) transient.add('gridOutOfRange');
 
     // ---- inverter state machine
     const pvOpen = this.array.openCircuit(this.wires, sw, this.conditions);
-    const canPower = batteryOk || pass1.gridAtInverter || pvOpen.voc >= INVERTER.pv.startupVoltage.value;
+    const canPower = batteryOk || pass1.gridAtInverter || pvOpen.vocMppt >= INVERTER.pv.startupVoltage.value;
     const hasFault = [...this.latched].some((f) => FAULTS[f].severity !== 'info' && f !== 'lowBattery');
+    // A failed PV insulation check stops the inverter for as long as the earth fault is there.
+    const isoFault = transient.has('pvEarthFault');
     if (!sw.inverterPower || !canPower) {
       this.inverterState = 'off';
       this.startTimer = 0;
-    } else if (hasFault) {
+    } else if (hasFault || isoFault) {
       this.inverterState = 'fault';
-    } else if (this.inverterState === 'off') {
+    } else if (this.inverterState === 'off' || this.inverterState === 'fault') {
       this.inverterState = 'starting';
       this.startTimer = 0;
     } else if (this.inverterState === 'starting') {
@@ -253,10 +257,10 @@ export class Simulator {
     if (this.lowSoc && batteryOk) transient.add('lowBattery');
 
     // Output is on when running and there is something to supply it from.
-    let outputOn = running && (gridOk || canDischarge || pvOpen.voc >= INVERTER.pv.startupVoltage.value);
+    let outputOn = running && (gridOk || canDischarge || pvOpen.vocMppt >= INVERTER.pv.startupVoltage.value);
     const vOut = gridOk ? g : INVERTER.ac.nominalVoltage.value;
     let ac = analyseAc({
-      wires: this.wires, sw, gridVoltage: g, gridInWindow, inverterOutputOn: outputOn, inverterOutputVoltage: vOut,
+      wires: this.wires, sw, gridVoltage: g, gridInWindow, inverterOutputOn: outputOn, inverterOutputVoltage: vOut, changeoverMode: this.settings.changeoverMode,
     });
     for (const f of ac.faults) {
       if (FAULTS[f].severity === 'warning' || FAULTS[f].severity === 'info') transient.add(f);
@@ -265,7 +269,7 @@ export class Simulator {
     if (ac.trips.includes('gridBreaker')) this.switches.gridBreaker = false;
     if (ac.faults.includes('inverterOutputShort')) {
       outputOn = false;
-      ac = analyseAc({ wires: this.wires, sw: this.switches, gridVoltage: g, gridInWindow, inverterOutputOn: false, inverterOutputVoltage: 0 });
+      ac = analyseAc({ wires: this.wires, sw: this.switches, gridVoltage: g, gridInWindow, inverterOutputOn: false, inverterOutputVoltage: 0, changeoverMode: this.settings.changeoverMode });
     }
 
     // ---- power balance
@@ -289,16 +293,21 @@ export class Simulator {
       ? this.mppt.track(this.array, this.wires, sw, this.conditions, {
           global: this.needsScan(),
           powerLimit: pvLimit,
-          voc: pvOpen.voc,
+          voc: pvOpen.vocMppt,
         })
-      : { state: pvOpen.voc < -1 ? 'reverse' : pvOpen.voc > INVERTER.pv.maxInputVoltage.value ? 'over-voltage' : 'no-pv', point: { v: pvOpen.voc, i: 0, p: 0 }, voc: pvOpen.voc, available: 0 };
-    this.lastPvV = running ? pv.point.v : pvOpen.voc;
+      : {
+          state: pvOpen.vocMppt < -1 ? 'reverse' : pvOpen.vocMppt > INVERTER.pv.maxInputVoltage.value ? 'over-voltage' : 'no-pv',
+          point: { v: pvOpen.vocMppt, i: 0, p: 0 },
+          voc: pvOpen.vocMppt,
+          available: 0,
+        };
+    // Operating voltage when the MPPT is drawing current, else 0 (string is open-circuit).
+    this.lastPvV = running && pv.point.p > 0 ? pv.point.v : 0;
     if (pv.state === 'reverse') transient.add('pvReversePolarity');
     if (pv.state === 'over-voltage') this.raise('pvOverVoltage');
     if (pv.state === 'below-start') transient.add('pvBelowStart');
     if (pv.state === 'current-limited') transient.add('pvOverCurrent');
     if (pvOpen.circulating > 1 && this.conditions.irradiance > 50) transient.add('pvShortCircuit');
-    if (transient.has('pvEarthFault') && running) this.inverterState = 'fault';
 
     const pvW = Math.max(0, pv.point.p);
     let batteryDcW = 0; // + discharge
@@ -491,7 +500,7 @@ export class Simulator {
     }
     if (ta.domain === 'pv' && tb.domain === 'pv') {
       const oc = this.array.openCircuit(this.wires, this.switches, this.conditions);
-      const scale = this.last?.inverter.state === 'running' && oc.voc > 0 ? this.lastPvV / oc.voc : 1;
+      const scale = this.lastPvV > 0 && oc.voc > 0 ? this.lastPvV / oc.voc : 1;
       return { value: (oc.terminalV(a) - oc.terminalV(b)) * scale, note: scale !== 1 ? 'Inverter is loading the string' : undefined };
     }
     return { value: 0, note: 'No common reference between these circuits' };

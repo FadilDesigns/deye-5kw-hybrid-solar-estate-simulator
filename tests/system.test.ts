@@ -14,6 +14,7 @@ function build(topology: Topology = '4S', opts: { skip?: string[]; extra?: [stri
 function energise(sim: Simulator, seconds = 8) {
   sim.set('dcBreaker', true);
   sim.set('pvBreaker', true);
+  sim.set('pvIsolator', true);
   sim.set('gridBreaker', true);
   sim.set('inverterPower', true);
   let s = sim.step(1);
@@ -145,6 +146,8 @@ describe('learner mistakes have physical consequences', () => {
     const sim = build('4S', { extra: [['m2_p', 'pe_5']] });
     const s = energise(sim);
     expect(s.active).toContain('pvEarthFault');
+    expect(s.inverter.state).toBe('fault');
+    expect(s.pv.powerW).toBe(0);
   });
 
   it('PV wired onto the battery bus is a hazard', () => {
@@ -184,6 +187,36 @@ describe('learner mistakes have physical consequences', () => {
     sim.conditions.ambientC = -10;
     const s = energise(sim);
     expect(s.pv.voc).toBeLessThan(500);
+  });
+});
+
+describe('recovery', () => {
+  it('inverter restarts once the PV earth fault is removed', () => {
+    const sim = build('4S', { extra: [['m2_p', 'pe_5']] });
+    energise(sim);
+    sim.disconnect(sim.wires[sim.wires.length - 1].id);
+    let s = sim.step(1);
+    for (let k = 0; k < 7; k++) s = sim.step(1);
+    expect(s.inverter.state).toBe('running');
+    expect(s.pv.powerW).toBeGreaterThan(500);
+  });
+});
+
+describe('inverter PV DC switch and changeover selector', () => {
+  it('with the DC switch off the terminals still read string voltage but no power flows', () => {
+    const sim = build('4S');
+    energise(sim);
+    sim.set('pvIsolator', false);
+    const s = sim.step(1);
+    expect(s.pv.powerW).toBe(0);
+    expect(sim.measure('inv_pv1_p', 'inv_pv1_n', 'dc').value).toBeGreaterThan(150);
+  });
+  it('changeover forced to grid feeds the board from the grid even with the inverter running', () => {
+    const sim = build('4S');
+    sim.settings.changeoverMode = 'grid';
+    const s = energise(sim);
+    expect(s.ac.changeoverPosition).toBe('grid');
+    expect(s.ac.dbFeed).toBe('grid');
   });
 });
 

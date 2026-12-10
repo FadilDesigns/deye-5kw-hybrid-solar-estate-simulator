@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hybrid Solar Installation Lab (engine preview)</title>
+  <link rel="stylesheet" href="/src/lab/lab.css" />
+</head>
+<body>
+  <header>
+    <h1>Hybrid Solar Installation Lab <span class="tag">engine preview</span></h1>
+    <p class="sub">Every reading below comes from a circuit solve of your wiring. Nothing is scripted. <a href="legacy/index.html">Open the legacy 3D simulator</a></p>
+  </header>
+  <main>
+    <section class="panel" aria-labelledby="h-wire">
+      <h2 id="h-wire">1. Wiring</h2>
+      <div class="row">
+        <label>From <select id="from"></select></label>
+        <label>To <select id="to"></select></label>
+        <label>Cable <select id="cable">
+          <option value="">Default size</option>
+          <option value="2.5">2.5 mm²</option><option value="4">4 mm²</option><option value="6">6 mm²</option>
+          <option value="16">16 mm²</option><option value="35">35 mm²</option>
+        </select></label>
+        <button id="connect">Connect</button>
+      </div>
+      <div class="row">
+        <label>Worked example <select id="topology"><option>4S</option><option>2S2P</option><option>4P</option></select></label>
+        <button id="reference">Load reference build</button>
+        <button id="clear" class="secondary">Remove all wires</button>
+      </div>
+      <ul id="wires" class="wires" aria-live="polite"></ul>
+    </section>
+
+    <section class="panel" aria-labelledby="h-sw">
+      <h2 id="h-sw">2. Switching and conditions</h2>
+      <div id="switches" class="switches"></div>
+      <div class="grid2">
+        <label>Irradiance <output id="irrOut"></output><input id="irr" type="range" min="0" max="1100" step="10" value="850" /></label>
+        <label>Ambient temperature <output id="ambOut"></output><input id="amb" type="range" min="-10" max="45" step="1" value="30" /></label>
+        <label>Grid voltage <output id="gridOut"></output><input id="grid" type="range" min="0" max="280" step="1" value="230" /></label>
+        <label>Panel 1 shade (one substring) <output id="shadeOut"></output><input id="shade" type="range" min="0" max="1" step="0.05" value="0" /></label>
+        <label>Work mode <select id="mode"><option value="zeroExportToLoad">Zero export to load</option><option value="sellingFirst">Selling first</option></select></label>
+        <label><input id="gscan" type="checkbox" checked /> MPPT global scan</label>
+      </div>
+      <fieldset><legend>Loads on the distribution board</legend><div id="loads" class="loads"></div></fieldset>
+      <div class="row"><button id="ack" class="secondary">Acknowledge faults</button><button id="reset" class="secondary">Reset after hazard</button>
+        <label>Speed <select id="speed"><option value="1">1 s per tick</option><option value="60">1 min per tick</option><option value="600">10 min per tick</option></select></label></div>
+    </section>
+
+    <section class="panel lcd" aria-labelledby="h-lcd">
+      <h2 id="h-lcd">3. Inverter display</h2>
+      <pre id="lcd" aria-live="polite"></pre>
+    </section>
+
+    <section class="panel" aria-labelledby="h-meter">
+      <h2 id="h-meter">4. Multimeter</h2>
+      <div class="row">
+        <label>Red probe <select id="probeA"></select></label>
+        <label>Black probe <select id="probeB"></select></label>
+        <label>Mode <select id="meterMode"><option value="dc">V DC</option><option value="ac">V AC</option></select></label>
+        <button id="measure">Measure</button>
+      </div>
+      <p id="meter" class="meter" aria-live="polite">-- V</p>
+    </section>
+
+    <section class="panel wide" aria-labelledby="h-iv">
+      <h2 id="h-iv">5. PV I-V curve at the inverter terminals</h2>
+      <p class="hint">Trace the curve with the inverter input open. Grey band = MPPT window.</p>
+      <button id="trace">Trace curve</button>
+      <canvas id="iv" width="900" height="300" role="img" aria-label="PV current and power against voltage"></canvas>
+    </section>
+
+    <section class="panel wide" aria-labelledby="h-ev">
+      <h2 id="h-ev">6. Events and debrief</h2>
+      <ol id="events" class="events"></ol>
+    </section>
+  </main>
+  <script type="module" src="/src/lab/main.ts"></script>
+</body>
+</html>

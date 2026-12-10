@@ -1,6 +1,6 @@
 import { FAULTS } from '../engine/data/faults';
 import { BRANDING, INVERTER } from '../engine/data/hardware';
-import { TERMINALS, TERMINAL } from '../engine/system/catalogue';
+import { WIREABLE_TERMINALS as TERMINALS, TERMINAL } from '../engine/system/catalogue';
 import type { SwitchState } from '../engine/system/netlist';
 import { referenceWiring, type Topology } from '../engine/system/reference';
 import { Simulator, type Snapshot } from '../engine/system/simulator';
@@ -72,6 +72,7 @@ const SWITCH_LABELS: [keyof SwitchState, string][] = [
   ['gridSupply', 'Utility supply'],
   ['dcBreaker', '125 A battery DC breaker'],
   ['pvBreaker', '32 A PV DC breaker'],
+  ['pvIsolator', 'Inverter PV DC switch'],
   ['gridBreaker', '20 A grid breaker'],
   ['inverterPower', 'Inverter power button'],
 ];

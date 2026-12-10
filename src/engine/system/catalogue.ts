@@ -13,6 +13,8 @@ export interface Terminal {
   component: string;
   kind: ConductorKind;
   domain: Domain;
+  /** Inside a component: not something a learner can land a wire on. */
+  internal?: boolean;
 }
 
 export interface InternalLink {
@@ -55,6 +57,9 @@ export const TERMINALS: Terminal[] = [
   t('inv_bms', 'Inverter BMS port (CAN/RS485)', 'inverter', 'comm', 'comm'),
   t('inv_pv1_p', 'Inverter PV1 (+)', 'inverter', 'dc+', 'pv'),
   t('inv_pv1_n', 'Inverter PV1 (-)', 'inverter', 'dc-', 'pv'),
+  // MPPT input behind the inverter's built-in PV DC switch (not wireable)
+  { ...t('inv_mppt_p', 'Inverter MPPT input (+), behind DC switch', 'inverter', 'dc+', 'pv'), internal: true },
+  { ...t('inv_mppt_n', 'Inverter MPPT input (-), behind DC switch', 'inverter', 'dc-', 'pv'), internal: true },
   t('inv_grid_l', 'Inverter GRID L', 'inverter', 'ac-l', 'ac'),
   t('inv_grid_n', 'Inverter GRID N', 'inverter', 'ac-n', 'ac'),
   t('inv_load_l', 'Inverter LOAD L', 'inverter', 'ac-l', 'ac'),
@@ -105,12 +110,16 @@ export const TERMINALS: Terminal[] = [
 ];
 
 export const TERMINAL = new Map(TERMINALS.map((x) => [x.id, x]));
+/** Terminals a learner can wire to. */
+export const WIREABLE_TERMINALS = TERMINALS.filter((x) => !x.internal);
 
 export const INTERNAL_LINKS: InternalLink[] = [
   { a: 'dcbrk_line', b: 'dcbrk_load', switchKey: 'dcBreaker', resistance: 0.0005, device: 'dcBreaker' },
   { a: 'nbus_1', b: 'nbus_2', resistance: 0.0001 },
   { a: 'pvmcb_in_p', b: 'pvmcb_out_p', switchKey: 'pvBreaker', resistance: 0.003, device: 'pvBreaker' },
   { a: 'pvmcb_in_n', b: 'pvmcb_out_n', switchKey: 'pvBreaker', resistance: 0.003, device: 'pvBreaker' },
+  { a: 'inv_pv1_p', b: 'inv_mppt_p', switchKey: 'pvIsolator', resistance: 0.002 },
+  { a: 'inv_pv1_n', b: 'inv_mppt_n', switchKey: 'pvIsolator', resistance: 0.002 },
   { a: 'gmcb_in_l', b: 'gmcb_out_l', switchKey: 'gridBreaker', resistance: 0.005, device: 'gridBreaker' },
   { a: 'gmcb_in_n', b: 'gmcb_out_n', switchKey: 'gridBreaker', resistance: 0.005, device: 'gridBreaker' },
   ...[2, 3, 4, 5, 6].map((k) => ({ a: 'pe_1', b: `pe_${k}`, resistance: 0.0001 })),

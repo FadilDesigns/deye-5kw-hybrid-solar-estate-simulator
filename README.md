@@ -11,8 +11,18 @@ The simulation is being rebuilt on a real circuit engine so that **any** wiring 
 - `src/engine/battery` LiFePO4 Thevenin model with BMS limits
 - `src/engine/system` free-form wiring, MPPT, AC connectivity, inverter states and work modes
 - `src/engine/data` hardware numbers with sources and verification flags, and the fault catalogue
-- `src/lab` a 2D lab page that drives the engine (the 3D interface comes later)
-- `tests` 28 scenarios: the reference build, string sizing, partial shade, grid failure, and common wiring mistakes
+- `src/scene3d` the 3D estate scene, now driven by the engine (`index.html`)
+- `src/lab` a 2D lab page that drives the same engine (`lab.html`)
+- `tests` 31 scenarios: the reference build, string sizing, partial shade, grid failure, and common wiring mistakes
+
+### The 3D simulator on the engine
+
+- Any wire is allowed. Click a wire to remove it. The guided plan (23 steps) only shows rings; it does not block anything.
+- Readings, LEDs, breaker levers, the inverter LCD, the battery display and the appliances all come from the engine.
+- Mistakes have their real consequence, with a debrief in **Alarms & Debrief**: a battery short trips the 125 A breaker, a PV conductor on earth stops the inverter, 2S2P and 4P stay below start-up voltage, and so on.
+- Multimeter: hover a terminal for an automatic reading, or set a black probe on any terminal and hover another.
+- Fault Lab adds a utility outage. The dock has a time-speed button (1×, 60×, 600×).
+- Simplification: the 3D model has one stud per AC port (inverter GRID and LOAD, changeover sides, board feed). A wire on such a stud stands for a two-core L+N cable, so line/neutral swaps can only be practised in the 2D lab for now. The utility tails into the grid breaker and the board's earth are treated as pre-installed.
 
 See `DECISIONS.md` for the defaults taken and `docs/learning-blueprint.md` for the learning design.
 
@@ -31,7 +41,12 @@ npm test
 npm run build
 ```
 
-The original single-file 3D simulator (with the earlier bug fixes) is kept at `public/legacy/index.html` and is linked from the lab page.
+`npm run dev` opens the 3D simulator. The 2D engine lab is at `/lab.html`. Everything (Three.js, fonts, styles) is bundled, so the built site works offline.
+
+The original single-file 3D simulator (with the earlier bug fixes) is kept at `public/legacy/index.html`.
+
+![3D simulator running on the engine](docs/screenshots/3d-deye-running.png)
+![Battery short tripping the DC breaker, with the debrief](docs/screenshots/3d-control-fault.png)
 
 ---
 

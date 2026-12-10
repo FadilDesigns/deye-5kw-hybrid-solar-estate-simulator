@@ -3,79 +3,293 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hybrid Solar Installation Lab (engine preview)</title>
-  <link rel="stylesheet" href="/src/lab/lab.css" />
+  <title>3D Deye SUN-5K Hybrid Solar &amp; Estate Simulator</title>
+  <link rel="stylesheet" href="/src/scene3d/style.css" />
 </head>
-<body>
-  <header>
-    <h1>Hybrid Solar Installation Lab <span class="tag">engine preview</span></h1>
-    <p class="sub">Every reading below comes from a circuit solve of your wiring. Nothing is scripted. <a href="legacy/index.html">Open the legacy 3D simulator</a></p>
-  </header>
-  <main>
-    <section class="panel" aria-labelledby="h-wire">
-      <h2 id="h-wire">1. Wiring</h2>
-      <div class="row">
-        <label>From <select id="from"></select></label>
-        <label>To <select id="to"></select></label>
-        <label>Cable <select id="cable">
-          <option value="">Default size</option>
-          <option value="2.5">2.5 mm²</option><option value="4">4 mm²</option><option value="6">6 mm²</option>
-          <option value="16">16 mm²</option><option value="35">35 mm²</option>
-        </select></label>
-        <button id="connect">Connect</button>
+<body class="text-slate-100">
+  <div id="canvas-container"></div>
+
+  <!-- Top-Left: Collapsible Guided Installation & Mode Switcher -->
+  <div id="guide-panel" class="fixed top-3 left-3 z-20 w-72 sm:w-80 glass rounded-2xl transition-all duration-300">
+    <div class="flex items-center justify-between px-4 py-3 border-b border-slate-700/60">
+      <div class="flex items-center gap-2">
+        <span class="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse"></span>
+        <h1 class="text-xs sm:text-sm font-bold tracking-wide text-white uppercase">Deye SUN-5K Estate Solar</h1>
       </div>
-      <div class="row">
-        <label>Worked example <select id="topology"><option>4S</option><option>2S2P</option><option>4P</option></select></label>
-        <button id="reference">Load reference build</button>
-        <button id="clear" class="secondary">Remove all wires</button>
+      <button id="btn-toggle-guide" class="text-slate-300 hover:text-white text-xs px-2 py-1 rounded-lg glass-light transition">
+        Hide
+      </button>
+    </div>
+
+    <div id="guide-body" class="p-3.5 space-y-2.5">
+      <!-- Mode Switcher -->
+      <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-900/70 border border-slate-700/60">
+        <button id="mode-beginner" class="py-1.5 text-xs font-semibold rounded-lg bg-emerald-500 text-slate-950 shadow transition">
+          Beginner Guide
+        </button>
+        <button id="mode-pro" class="py-1.5 text-xs font-semibold rounded-lg text-slate-300 hover:text-white transition">
+          Pro Sandbox
+        </button>
       </div>
-      <ul id="wires" class="wires" aria-live="polite"></ul>
-    </section>
 
-    <section class="panel" aria-labelledby="h-sw">
-      <h2 id="h-sw">2. Switching and conditions</h2>
-      <div id="switches" class="switches"></div>
-      <div class="grid2">
-        <label>Irradiance <output id="irrOut"></output><input id="irr" type="range" min="0" max="1100" step="10" value="850" /></label>
-        <label>Ambient temperature <output id="ambOut"></output><input id="amb" type="range" min="-10" max="45" step="1" value="30" /></label>
-        <label>Grid voltage <output id="gridOut"></output><input id="grid" type="range" min="0" max="280" step="1" value="230" /></label>
-        <label>Panel 1 shade (one substring) <output id="shadeOut"></output><input id="shade" type="range" min="0" max="1" step="0.05" value="0" /></label>
-        <label>Work mode <select id="mode"><option value="zeroExportToLoad">Zero export to load</option><option value="sellingFirst">Selling first</option></select></label>
-        <label><input id="gscan" type="checkbox" checked /> MPPT global scan</label>
+      <!-- Progress Bar -->
+      <div>
+        <div class="flex justify-between text-[11px] text-slate-300 mb-1">
+          <span id="step-counter" class="font-semibold">Guided plan</span>
+          <span id="step-pct" class="mono text-emerald-400">0%</span>
+        </div>
+        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="progress-bar" class="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300" style="width: 0%"></div>
+        </div>
       </div>
-      <fieldset><legend>Loads on the distribution board</legend><div id="loads" class="loads"></div></fieldset>
-      <div class="row"><button id="ack" class="secondary">Acknowledge faults</button><button id="reset" class="secondary">Reset after hazard</button>
-        <label>Speed <select id="speed"><option value="1">1 s per tick</option><option value="60">1 min per tick</option><option value="600">10 min per tick</option></select></label></div>
-    </section>
 
-    <section class="panel lcd" aria-labelledby="h-lcd">
-      <h2 id="h-lcd">3. Inverter display</h2>
-      <pre id="lcd" aria-live="polite"></pre>
-    </section>
-
-    <section class="panel" aria-labelledby="h-meter">
-      <h2 id="h-meter">4. Multimeter</h2>
-      <div class="row">
-        <label>Red probe <select id="probeA"></select></label>
-        <label>Black probe <select id="probeB"></select></label>
-        <label>Mode <select id="meterMode"><option value="dc">V DC</option><option value="ac">V AC</option></select></label>
-        <button id="measure">Measure</button>
+      <!-- Active Step Card -->
+      <div id="active-step-card" class="p-3 rounded-xl bg-slate-900/80 border border-sky-500/35">
+        <div id="step-phase" class="text-[10px] font-bold uppercase tracking-wider text-sky-400 mb-0.5">Phase 1: 51.2V Battery DC First</div>
+        <div id="step-title" class="text-xs font-bold text-white mb-1">Connect Battery Negative to Busbar</div>
+        <p id="step-desc" class="text-[11px] text-slate-300 leading-relaxed">
+          Click the pulsing BAT- terminal on the 5.12kWh battery, then click the busbar.
+        </p>
       </div>
-      <p id="meter" class="meter" aria-live="polite">-- V</p>
-    </section>
 
-    <section class="panel wide" aria-labelledby="h-iv">
-      <h2 id="h-iv">5. PV I-V curve at the inverter terminals</h2>
-      <p class="hint">Trace the curve with the inverter input open. Grey band = MPPT window.</p>
-      <button id="trace">Trace curve</button>
-      <canvas id="iv" width="900" height="300" role="img" aria-label="PV current and power against voltage"></canvas>
-    </section>
+      <!-- Engine alarms with the debrief explanation -->
+      <div class="p-2 rounded-xl bg-slate-900/60 border border-slate-700/50 space-y-1.5">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-rose-300">Alarms &amp; Debrief</span>
+          <div id="alarm-actions" class="hidden flex gap-1">
+            <button id="btn-ack" class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-200 border border-slate-600">Acknowledge</button>
+            <button id="btn-reset-hazard" class="hidden px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/30 text-rose-100 border border-rose-400/50">Restart</button>
+          </div>
+        </div>
+        <div id="alarm-list" class="space-y-1 max-h-48 overflow-y-auto" aria-live="polite"></div>
+      </div>
 
-    <section class="panel wide" aria-labelledby="h-ev">
-      <h2 id="h-ev">6. Events and debrief</h2>
-      <ol id="events" class="events"></ol>
-    </section>
-  </main>
-  <script type="module" src="/src/lab/main.ts"></script>
+      <!-- Deye Hardware Quick Controls -->
+      <div class="grid grid-cols-2 gap-1.5">
+        <button id="btn-deye-cover" class="py-1.5 px-2 rounded-xl text-[10px] font-bold bg-sky-500/20 text-sky-200 border border-sky-400/40 hover:bg-sky-500/35 transition">
+          Deye Cover: Closed
+        </button>
+        <button id="btn-deye-page" class="py-1.5 px-2 rounded-xl text-[10px] font-bold bg-indigo-500/20 text-indigo-200 border border-indigo-400/40 hover:bg-indigo-500/35 transition">
+          LCD Page: 1/3 Flow
+        </button>
+      </div>
+
+      <!-- Interactive Tips -->
+      <div class="text-[10.5px] text-slate-400 leading-snug bg-slate-900/40 rounded-xl p-2 border border-slate-700/40">
+        <span class="text-sky-400 font-semibold">Tips:</span> Any wire is allowed: the circuit engine shows what really happens. Click a wire to remove it. Switch to <span class="text-cyan-300 font-semibold">Under Canopy</span> to manually wire the 4 carport solar panels in <span class="mono text-slate-200">4S</span>, <span class="mono text-slate-200">2S2P</span>, or <span class="mono text-slate-200">4P</span>!
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-Right: Live Telemetry & Quick Controls -->
+  <div id="telemetry-panel" class="fixed top-3 right-3 z-20 w-72 sm:w-80 glass rounded-2xl p-3.5 space-y-2.5">
+    <div class="flex items-center justify-between">
+      <span class="text-xs font-bold uppercase tracking-wider text-slate-200">Deye SUN-5K Telemetry</span>
+      <button id="btn-mode-ats" class="px-2.5 py-1 rounded-lg text-[11px] font-bold mono bg-indigo-500/25 border border-indigo-400/50 text-indigo-200 hover:bg-indigo-500/40 transition">
+        MODE: ZERO EXPORT
+      </button>
+    </div>
+
+    <!-- 2x2 Metrics Grid -->
+    <div class="grid grid-cols-2 gap-2">
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60">
+        <div class="text-[10px] uppercase text-slate-400 font-semibold">Solar PV (1800W)</div>
+        <div id="tel-pv" class="text-base font-bold mono text-emerald-400">0 W</div>
+        <div id="tel-pv-sub" class="text-[10px] text-slate-400 mono">0.0V / 0.0A</div>
+      </div>
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60">
+        <div class="text-[10px] uppercase text-slate-400 font-semibold">AC Load</div>
+        <div id="tel-load" class="text-base font-bold mono text-amber-400">0 W</div>
+        <div id="tel-load-sub" class="text-[10px] text-slate-400 mono">230V AC • 50Hz</div>
+      </div>
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60">
+        <div class="text-[10px] uppercase text-slate-400 font-semibold">5.12kWh LiFePO4</div>
+        <div id="tel-batt-v" class="text-base font-bold mono text-cyan-300">52.40 V</div>
+        <div id="tel-batt-a" class="text-[10px] text-slate-400 mono">0.0A • 72.0%</div>
+      </div>
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60">
+        <div class="text-[10px] uppercase text-slate-400 font-semibold">Utility Grid</div>
+        <div id="tel-grid" class="text-base font-bold mono text-violet-400">OFFLINE</div>
+        <div id="tel-grid-sub" class="text-[10px] text-slate-400 mono">20A AC Breaker</div>
+      </div>
+    </div>
+
+    <!-- Automatic Changeover (ATS Bypass) & Surge Protection Status -->
+    <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60 space-y-1.5">
+      <div class="flex items-center justify-between">
+        <span class="text-[10px] uppercase text-slate-400 font-semibold">Changeover (ATS)</span>
+        <button id="btn-changeover-mode" class="px-2 py-0.5 rounded text-[10px] font-bold mono bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 hover:bg-cyan-500/35 transition">
+          ATS: AUTO
+        </button>
+      </div>
+      <div class="flex items-center justify-between text-[10px]">
+        <span id="tel-ats-source" class="mono font-bold text-slate-400">OFFLINE</span>
+        <div class="flex items-center gap-1">
+          <span id="badge-pv-spd" class="mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">PV SPD</span>
+          <span id="badge-ac-spd" class="mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">AC SPD</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Battery SoC Bar -->
+    <div>
+      <div class="flex justify-between text-[10px] text-slate-300 mb-1">
+        <span>51.2V 100Ah State of Charge</span>
+        <span id="tel-soc-label" class="mono font-bold text-cyan-300">72.0%</span>
+      </div>
+      <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+        <div id="tel-soc-bar" class="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-300" style="width: 72%"></div>
+      </div>
+    </div>
+
+    <!-- Solar Array Topology Readout & Quick Wiring Presets -->
+    <div class="pt-1.5 border-t border-slate-700/60">
+      <div class="flex items-center justify-between text-[10px] mb-1.5">
+        <span class="uppercase text-slate-400 font-semibold">Carport String</span>
+        <span id="tel-topology" class="mono font-bold px-2 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-600/60">Open Circuit</span>
+      </div>
+      <div class="grid grid-cols-5 gap-1">
+        <button id="btn-arr-view" class="py-1 px-1 rounded-lg text-[10px] font-bold bg-sky-500/25 text-sky-200 border border-sky-400/45 hover:bg-sky-500/40 transition" title="Move camera under the back of the solar panels to wire manually">Back View</button>
+        <button id="btn-arr-4s" class="py-1 px-1 rounded-lg text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 hover:bg-emerald-500/35 transition">4S</button>
+        <button id="btn-arr-2s2p" class="py-1 px-1 rounded-lg text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 hover:bg-cyan-500/35 transition">2S2P</button>
+        <button id="btn-arr-4p" class="py-1 px-1 rounded-lg text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/40 hover:bg-amber-500/35 transition">4P</button>
+        <button id="btn-arr-clear" class="py-1 px-1 rounded-lg text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-400/40 hover:bg-rose-500/35 transition">Clear</button>
+      </div>
+    </div>
+
+    <!-- Sun Irradiance Slider -->
+    <div class="pt-1 border-t border-slate-700/60">
+      <div class="flex justify-between items-center text-[11px] mb-1">
+        <span class="font-semibold text-amber-300">Sun Irradiance</span>
+        <span id="irradiance-val" class="mono font-bold text-white">850 W/m²</span>
+      </div>
+      <input id="irradiance-slider" type="range" min="0" max="1000" step="10" value="850" class="w-full" />
+    </div>
+
+    <!-- Quick Appliance Switches -->
+    <div class="pt-1 border-t border-slate-700/60">
+      <div class="text-[10px] uppercase text-slate-400 font-semibold mb-1.5">Quick AC Load Switches</div>
+      <div class="grid grid-cols-3 gap-1.5">
+        <button id="q-lamp" class="py-1.5 px-1 rounded-lg text-[10px] font-bold bg-amber-500/25 text-amber-200 border border-amber-400/40 transition">
+          Lamp 40W
+        </button>
+        <button id="q-fan" class="py-1.5 px-1 rounded-lg text-[10px] font-bold bg-cyan-500/25 text-cyan-200 border border-cyan-400/40 transition">
+          Fan 65W
+        </button>
+        <button id="q-freezer" class="py-1.5 px-1 rounded-lg text-[10px] font-bold bg-sky-500/25 text-sky-200 border border-sky-400/40 transition">
+          Freezer 180W
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Digital Multimeter Floating Card -->
+  <div id="multimeter-panel" class="fixed bottom-16 left-3 z-20 w-60 glass rounded-2xl p-3 space-y-1.5">
+    <div class="flex items-center justify-between">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-amber-300">Digital Multimeter</span>
+      <span id="mm-mode" class="mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300 border border-slate-700">AUTO V</span>
+    </div>
+    <div id="mm-val" class="mono text-xl font-extrabold text-emerald-400 tracking-tight bg-slate-950/90 px-2.5 py-1.5 rounded-xl border border-slate-700/70">
+      0.00 V
+    </div>
+    <div id="mm-label" class="text-[10.5px] text-slate-300 truncate">Hover or click any terminal...</div>
+    <button id="btn-probe" class="w-full py-1 rounded-lg text-[10px] font-bold bg-amber-500/20 text-amber-200 border border-amber-400/40 hover:bg-amber-500/35 transition">Black probe: AUTO</button>
+  </div>
+
+  <!-- Fault Injection & Troubleshooting Lab Drawer -->
+  <div id="fault-panel" class="hidden fixed bottom-16 right-3 z-20 w-80 glass rounded-2xl p-3.5 space-y-2.5">
+    <div class="flex items-center justify-between border-b border-slate-700/60 pb-2">
+      <span class="text-xs font-bold uppercase tracking-wider text-rose-300">Fault Injection &amp; Lab</span>
+      <button id="btn-close-fault" class="text-xs text-slate-400 hover:text-white px-2 py-0.5 rounded glass-light">Close</button>
+    </div>
+
+    <div class="space-y-2 text-xs">
+      <!-- Partial Shading Experiment -->
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60 flex items-center justify-between">
+        <div>
+          <div class="font-semibold text-slate-200">Shade Panel 1 (80%)</div>
+          <div class="text-[10px] text-slate-400">Bypass diodes and the MPPT decide what is left</div>
+        </div>
+        <button id="btn-fault-shade" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-600 transition">
+          OFF
+        </button>
+      </div>
+
+      <!-- Surge Strike & SPD Test -->
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60 space-y-1.5">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="font-semibold text-slate-200">Lightning / Grid Surge</div>
+            <div class="text-[10px] text-slate-400">Tests DC &amp; AC SPD protection</div>
+          </div>
+          <button id="btn-fault-surge" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-500/25 text-amber-200 border border-amber-400/40 hover:bg-amber-500/40 transition">
+            Trigger Surge
+          </button>
+        </div>
+        <div class="flex items-center justify-between text-[10px] text-slate-400">
+          <span>Click blown red SPD in 3D to replace</span>
+          <button id="btn-repair-spd" class="text-cyan-300 hover:underline font-semibold">Reset SPDs</button>
+        </div>
+      </div>
+
+      <!-- Grid Voltage Brownout / Overvoltage Slider -->
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60 space-y-1">
+        <div class="flex justify-between text-[11px]">
+          <span class="font-semibold text-violet-300">Utility Grid Voltage</span>
+          <span id="grid-volt-val" class="mono font-bold text-white">230 V</span>
+        </div>
+        <input id="grid-volt-slider" type="range" min="140" max="280" step="5" value="230" class="w-full" />
+        <div class="text-[10px] text-slate-400">Outside the inverter window it disconnects from the grid</div>
+      </div>
+
+      <!-- Utility outage -->
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60 flex items-center justify-between">
+        <div>
+          <div class="font-semibold text-slate-200">Utility Outage</div>
+          <div class="text-[10px] text-slate-400">Does the backup take over?</div>
+        </div>
+        <button id="btn-outage" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-600 transition">Supply ON</button>
+      </div>
+
+      <!-- Mystery Troubleshooting Challenge -->
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-rose-500/35 space-y-1.5">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-rose-200">Mystery Fault Challenge</span>
+          <button id="btn-mystery-fault" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-rose-500/25 text-rose-200 border border-rose-400/40 hover:bg-rose-500/40 transition">
+            Inject Fault
+          </button>
+        </div>
+        <div id="mystery-status" class="text-[10.5px] text-slate-300 leading-snug">
+          No active mystery fault. Click "Inject Fault" to diagnose a hidden issue!
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Banner -->
+  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-30 pointer-events-none opacity-0 transition-all duration-300 glass px-4 py-2.5 rounded-2xl border border-sky-400/40 text-center max-w-md">
+    <div id="toast-title" class="text-xs font-bold text-sky-300">Notice</div>
+    <div id="toast-msg" class="text-[11px] text-slate-200 mt-0.5">Message</div>
+  </div>
+
+  <!-- Bottom Control Dock -->
+  <div class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 glass rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 max-w-[96vw] overflow-x-auto">
+    <button data-cam="estate" class="cam-btn px-2.5 py-1.5 rounded-xl bg-sky-500/25 text-sky-200 border border-sky-400/40 text-xs font-semibold whitespace-nowrap transition">Estate View</button>
+    <button data-cam="control" class="cam-btn px-2.5 py-1.5 rounded-xl text-slate-300 hover:bg-white/10 text-xs font-semibold whitespace-nowrap transition">Control Room</button>
+    <button data-cam="deye" class="cam-btn px-2.5 py-1.5 rounded-xl text-slate-300 hover:bg-white/10 text-xs font-semibold whitespace-nowrap transition">Deye Close-Up</button>
+    <button data-cam="living" class="cam-btn px-2.5 py-1.5 rounded-xl text-slate-300 hover:bg-white/10 text-xs font-semibold whitespace-nowrap transition">Living &amp; Kitchen</button>
+    <button data-cam="carport" class="cam-btn px-2.5 py-1.5 rounded-xl text-slate-300 hover:bg-white/10 text-xs font-semibold whitespace-nowrap transition">Carport Array</button>
+    <button data-cam="canopy" class="cam-btn px-2.5 py-1.5 rounded-xl text-slate-300 hover:bg-white/10 text-xs font-semibold whitespace-nowrap transition">Under Canopy</button>
+
+    <div class="h-5 w-px bg-slate-700 mx-0.5 shrink-0"></div>
+
+    <button id="btn-autowire" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/25 text-emerald-200 border border-emerald-400/40 hover:bg-emerald-500/40 text-xs font-bold whitespace-nowrap transition">Auto-Wire</button>
+    <button id="btn-clear" class="px-2.5 py-1.5 rounded-xl bg-rose-500/20 text-rose-200 border border-rose-400/35 hover:bg-rose-500/35 text-xs font-semibold whitespace-nowrap transition">Clear</button>
+    <button id="btn-fault-lab" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 text-amber-200 border border-amber-400/35 hover:bg-amber-500/35 text-xs font-semibold whitespace-nowrap transition">Fault Lab</button>
+    <button id="btn-speed" class="px-2.5 py-1.5 rounded-xl bg-slate-800/80 text-slate-200 border border-slate-600/60 hover:bg-slate-700 text-xs font-semibold whitespace-nowrap transition" title="Simulated time per real second">Time: 60×</button>
+    <button id="btn-sound" class="px-2.5 py-1.5 rounded-xl bg-slate-800/80 text-slate-200 border border-slate-600/60 hover:bg-slate-700 text-xs font-semibold whitespace-nowrap transition">Sound: ON</button>
+  </div>
+
+  <script type="module" src="/src/scene3d/main.js"></script>
 </body>
 </html>
