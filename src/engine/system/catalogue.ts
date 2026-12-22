@@ -64,7 +64,9 @@ export const TERMINALS: Terminal[] = [
   t('inv_grid_n', 'Inverter GRID N', 'inverter', 'ac-n', 'ac'),
   t('inv_load_l', 'Inverter LOAD L', 'inverter', 'ac-l', 'ac'),
   t('inv_load_n', 'Inverter LOAD N', 'inverter', 'ac-n', 'ac'),
-  t('inv_pe', 'Inverter earth (PE)', 'inverter', 'pe', 'earth'),
+  t('inv_grid_pe', 'Inverter GRID PE', 'inverter', 'pe', 'earth'),
+  t('inv_load_pe', 'Inverter LOAD PE', 'inverter', 'pe', 'earth'),
+  t('inv_pe', 'Inverter chassis earth (PE)', 'inverter', 'pe', 'earth'),
   // PV modules
   ...MODULE_IDS.flatMap((m, i) => [
     t(`${m}_p`, `Panel ${i + 1} (+)`, m, 'dc+', 'pv'),
@@ -122,11 +124,18 @@ export const INTERNAL_LINKS: InternalLink[] = [
   { a: 'inv_pv1_n', b: 'inv_mppt_n', switchKey: 'pvIsolator', resistance: 0.002 },
   { a: 'gmcb_in_l', b: 'gmcb_out_l', switchKey: 'gridBreaker', resistance: 0.005, device: 'gridBreaker' },
   { a: 'gmcb_in_n', b: 'gmcb_out_n', switchKey: 'gridBreaker', resistance: 0.005, device: 'gridBreaker' },
+  // The PE pins of both AC ports are bonded to the chassis inside the inverter.
+  { a: 'inv_pe', b: 'inv_grid_pe', resistance: 0.001 },
+  { a: 'inv_pe', b: 'inv_load_pe', resistance: 0.001 },
   ...[2, 3, 4, 5, 6].map((k) => ({ a: 'pe_1', b: `pe_${k}`, resistance: 0.0001 })),
 ];
 
+const SPD_COMPONENTS = ['pv_spd', 'ac_spd'];
+
 /** Typical cable sizes per circuit, used when the learner does not choose one. */
 export function defaultCable(a: string, b: string): { mm2: number; lengthM: number } {
+  // Surge protectors sit beside their breaker, so their leads are short. The length matters: see surge.ts.
+  if ([a, b].some((id) => SPD_COMPONENTS.includes(TERMINAL.get(id)?.component ?? ''))) return { mm2: 6, lengthM: 0.25 };
   const da = TERMINAL.get(a)?.domain;
   const db = TERMINAL.get(b)?.domain;
   if (da === 'battery' && db === 'battery') return { mm2: 35, lengthM: 1.0 };

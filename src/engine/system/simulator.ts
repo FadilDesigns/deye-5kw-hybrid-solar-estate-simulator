@@ -1,14 +1,31 @@
 import { Lifepo4Pack } from '../battery/lifepo4';
 import { FAULTS, type FaultId } from '../data/faults';
-import { INVERTER, PROTECTION } from '../data/hardware';
+import { CABLE_RATING_A, INVERTER, PROTECTION } from '../data/hardware';
 import { acOutputFrom, dcInputFor } from '../inverter/losses';
 import type { Environment } from '../pv/module';
 import { analyseAc, crossDomainFaults, type AcResult } from './ac';
-import { TERMINAL } from './catalogue';
+import { isAcSide, loadResistance, solveAcCircuit, stampAcWiring, type AcCircuitResult } from './acCircuit';
+import { ThermalTrip } from './breaker';
+import { MODULE_IDS, TERMINAL, defaultCable } from './catalogue';
+import { Circuit } from '../circuit/mna';
 import { Mppt, PvArray, batteryShortCheck, solveBatteryBus, type MpptResult } from './dc';
-import { Nets, closedLinks, type SwitchState, type Wire } from './netlist';
+import { Nets, closedLinks, wireResistance, type SwitchState, type Wire } from './netlist';
+import { analyseSurge, type SurgeOutcome, type SurgeSide, type SurgeSize } from './surge';
 
-export type WorkMode = 'sellingFirst' | 'zeroExportToLoad';
+/**
+ * sellingFirst: surplus PV goes to the grid.
+ * zeroExportToLoad: the inverter only supplies its own LOAD port.
+ * zeroExportToCt: a current sensor at the grid connection also lets it supply
+ * loads on the grid side, without exporting.
+ */
+export type WorkMode = 'sellingFirst' | 'zeroExportToLoad' | 'zeroExportToCt';
+
+/** Time of use: from `fromHour`, hold the battery at `socTarget` while the grid is present. */
+export interface TouSlot {
+  fromHour: number;
+  socTarget: number;
+  gridCharge: boolean;
+}
 
 export interface Settings {
   workMode: WorkMode;
@@ -23,6 +40,9 @@ export interface Settings {
   /** MPPT global scan (finds the true peak under partial shade). */
   mpptGlobalScan: boolean;
   changeoverMode: 'auto' | 'inverter' | 'grid';
+  timeOfUse: { enabled: boolean; slots: TouSlot[] };
+  /** Clock time at t = 0. */
+  startHour: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -35,6 +55,16 @@ export const DEFAULT_SETTINGS: Settings = {
   maxDischargeCurrentA: INVERTER.battery.maxDischargeCurrent.value,
   mpptGlobalScan: true,
   changeoverMode: 'auto',
+  timeOfUse: {
+    enabled: false,
+    // Example plan: keep the battery for the evening, refill from the grid after midnight.
+    slots: [
+      { fromHour: 0, socTarget: 0.6, gridCharge: true },
+      { fromHour: 6, socTarget: 0.9, gridCharge: false },
+      { fromHour: 18, socTarget: 0.3, gridCharge: false },
+    ],
+  },
+  startHour: 12,
 };
 
 export interface Load {
@@ -64,6 +94,17 @@ export type InverterState = 'off' | 'starting' | 'running' | 'fault';
 export interface Event {
   t: number;
   fault: FaultId;
+  /** Numbers behind this occurrence, for the debrief. */
+  detail?: string;
+}
+
+export type MeterMode = 'dc' | 'ac' | 'ohm';
+export interface MeterReading {
+  /** Volts, or ohms in 'ohm' mode (Infinity = open circuit). */
+  value: number;
+  note?: string;
+  /** 'live' = resistance test refused because the circuit is energised. */
+  state?: 'live' | 'open';
 }
 
 export interface Snapshot {
@@ -87,7 +128,12 @@ export interface Snapshot {
     bmsOpen: boolean;
     bmsComms: boolean;
     lowSocLatched: boolean;
+    /** Voltage across the inverter BAT terminals with no current (V). */
+    portVoltage: number;
   };
+  spd: { dc: 'ok' | 'spent'; ac: 'ok' | 'spent' };
+  gridBreakerCurrent: number;
+  clockHour: number;
   ac: Pick<AcResult, 'dbFeed' | 'dbVoltage' | 'changeoverPosition' | 'gridAtInverter'>;
   switches: SwitchState;
   active: FaultId[];
@@ -124,12 +170,19 @@ export class Simulator {
   events: Event[] = [];
   private latched = new Set<FaultId>();
   private lowSoc = false;
-  private dcThermal = 0;
+  private dcTrip = new ThermalTrip(PROTECTION.dcBatteryBreakerRating.value);
+  private gridTrip = new ThermalTrip(PROTECTION.gridBreakerRating.value);
+  private spdSpent = { dc: false, ac: false };
+  private inverterCurrent = 0;
+  private touHolding = false;
+  private nextWireId = 1;
+  private acSolved: AcCircuitResult | null = null;
   private inverterState: InverterState = 'off';
   private startTimer = 0;
   energy = { pv: 0, load: 0, gridImport: 0, gridExport: 0, batteryIn: 0, batteryOut: 0 };
   last: Snapshot | null = null;
   private lastAc: AcResult | null = null;
+  private lastPort = 0;
   private lastPvV = 0;
   /** Deye-style periodic global scan; between scans the MPPT hill-climbs. */
   private lastScan = -Infinity;
@@ -140,7 +193,7 @@ export class Simulator {
 
   connect(a: string, b: string, cable?: { mm2?: number; lengthM?: number }): Wire {
     if (!TERMINAL.has(a) || !TERMINAL.has(b)) throw new Error(`Unknown terminal ${a} or ${b}`);
-    const w: Wire = { id: `w${this.wires.length + 1}_${a}_${b}`, a, b, ...cable };
+    const w: Wire = { id: `w${this.nextWireId++}_${a}_${b}`, a, b, ...cable };
     this.wires.push(w);
     return w;
   }
@@ -151,7 +204,6 @@ export class Simulator {
 
   set(key: keyof SwitchState, on: boolean): void {
     this.switches[key] = on;
-    if (on && key === 'dcBreaker') this.dcThermal = 0;
   }
 
   /** Clear latched faults after the learner fixes the cause. Hazards need a full reset. */
@@ -167,12 +219,37 @@ export class Simulator {
     this.events = [];
     this.inverterState = 'off';
     this.pack.reset();
+    this.dcTrip.reset();
+    this.gridTrip.reset();
   }
 
-  private raise(f: FaultId) {
+  /** Fit new surge protector cartridges. */
+  replaceSpd(side: SurgeSide): void {
+    this.spdSpent[side] = false;
+  }
+
+  /** Send a surge down the outdoor cable of one side and see what the wiring does with it. */
+  surge(side: SurgeSide, size: SurgeSize): SurgeOutcome {
+    const links = closedLinks(this.switches, this.lastAc?.atsLinks ?? []);
+    const out = analyseSurge(side, size, this.wires, new Nets(this.wires, links), !this.spdSpent[side]);
+    const where = side === 'dc' ? 'PV' : 'GRID';
+    const kv = (v: number) => `${(v / 1000).toFixed(1)} kV`;
+    if (out.damaged) {
+      this.raise('surgeDamage', `About ${kv(out.voltageAtInverter)} at the ${where} port, which withstands ${kv(out.withstand)}.`);
+    } else if (out.diverted) {
+      const detail = out.reachesInverter
+        ? `Held to ${kv(out.voltageAtInverter)} at the ${where} port, below its ${kv(out.withstand)} withstand.`
+        : `The ${where} port was isolated, so nothing reached the inverter.`;
+      this.events.push({ t: this.t, fault: 'surgeClamped', detail });
+    }
+    if (out.cartridgeSpent) this.spdSpent[side] = true;
+    return out;
+  }
+
+  private raise(f: FaultId, detail?: string) {
     if (!this.latched.has(f)) {
       this.latched.add(f);
-      this.events.push({ t: this.t, fault: f });
+      this.events.push({ t: this.t, fault: f, detail });
       if (FAULTS[f].severity === 'hazard' && HAZARD_HALTS) this.halted = true;
     }
   }
@@ -214,11 +291,13 @@ export class Simulator {
     const idle = solveBatteryBus(this.wires, this.switches, this.pack, 0);
     if (idle.portVoltage < -1) this.raise('batteryReversePolarity');
     const vb = idle.portVoltage;
+    this.lastPort = vb;
     const batteryOk = vb >= INVERTER.battery.minVoltage.value && vb <= INVERTER.battery.maxVoltage.value;
     if (vb > 1 && !batteryOk) transient.add('batteryOutOfRange');
     if (this.pack.state.bmsOpen) transient.add('bmsTrip');
     const bmsComms = nets.same('bat_bms', 'inv_bms');
     if (batteryOk && !bmsComms) transient.add('noBmsComms');
+    if (this.spdSpent.dc || this.spdSpent.ac) transient.add('spdSpent');
 
     // ---- grid
     const g = this.conditions.gridVoltage;
@@ -253,7 +332,11 @@ export class Simulator {
     const soc = this.pack.state.soc;
     if (soc <= this.settings.shutdownSoc) this.lowSoc = true;
     else if (soc >= this.settings.restartSoc) this.lowSoc = false;
-    const canDischarge = batteryOk && !this.lowSoc && !this.pack.state.bmsOpen;
+    const slot = this.activeSlot();
+    // Time of use only holds the battery back while there is a grid to run from.
+    if (!slot || !gridOk || soc > slot.socTarget + 0.01) this.touHolding = false;
+    else if (soc <= slot.socTarget) this.touHolding = true;
+    const canDischarge = batteryOk && !this.lowSoc && !this.pack.state.bmsOpen && !this.touHolding;
     if (this.lowSoc && batteryOk) transient.add('lowBattery');
 
     // Output is on when running and there is something to supply it from.
@@ -276,6 +359,9 @@ export class Simulator {
     const demand = this.loads.filter((l) => l.on).reduce((s, l) => s + l.watts, 0);
     const invLoad = outputOn && ac.dbFeed === 'inverter' ? demand : 0;
     const gridDirectLoad = ac.dbFeed === 'grid' ? demand : 0;
+    // With a current sensor the inverter also offsets loads fed straight from the grid.
+    const ctLoad = outputOn && gridOk && this.settings.workMode === 'zeroExportToCt' ? gridDirectLoad : 0;
+    const target = invLoad + ctLoad;
     const idleW = sw.inverterPower && canPower ? INVERTER.losses.idleConsumption.value : 0;
     const eta = INVERTER.losses.batteryConverterEfficiency.value;
     const lim = this.pack.limits();
@@ -285,7 +371,7 @@ export class Simulator {
 
     const rated = INVERTER.ac.ratedPower.value;
     const exportAllowed = gridOk && this.settings.workMode === 'sellingFirst';
-    const acCapacity = exportAllowed ? rated : Math.min(rated, invLoad);
+    const acCapacity = exportAllowed ? rated : Math.min(rated, target);
     const pvLimit = running
       ? Math.min(INVERTER.pv.maxInputPower.value, dcInputFor(acCapacity) + idleW + chargeRoomW / eta)
       : 0;
@@ -316,7 +402,7 @@ export class Simulator {
     let servedLoad = invLoad;
 
     if (outputOn) {
-      const dcNeedLoad = dcInputFor(invLoad) + idleW;
+      const dcNeedLoad = dcInputFor(Math.min(rated, target)) + idleW;
       let surplus = pvW - dcNeedLoad;
       if (surplus >= 0) {
         const charge = Math.min(surplus * eta, chargeRoomW);
@@ -327,16 +413,19 @@ export class Simulator {
           gridW = -exp;
           lossW += surplus - exp;
         }
+        // Load above the inverter rating passes straight through from the grid.
+        if (gridOk) gridW += Math.max(0, target - rated);
       } else {
         let deficit = -surplus;
         const fromBattery = Math.min(deficit, dischargeA * vb * eta);
         batteryDcW = fromBattery / eta;
         deficit -= fromBattery;
+        if (deficit <= 0.5 && gridOk) gridW = Math.max(0, target - rated);
         if (deficit > 0.5) {
           if (gridOk) {
             // Grid covers the rest by passthrough, without inverter conversion loss.
             const fromInverter = acOutputFrom(Math.max(0, pvW + fromBattery - idleW));
-            gridW = Math.max(0, invLoad - fromInverter);
+            gridW = Math.max(0, target - fromInverter);
           } else {
             // Not enough power with no grid: output collapses.
             if (invLoad > rated) this.raise('overload');
@@ -352,14 +441,18 @@ export class Simulator {
         outputOn = false;
         servedLoad = 0;
       }
-      lossW += dcInputFor(servedLoad) - servedLoad + idleW;
+      {
+        const converted = Math.min(rated, Math.max(0, servedLoad + ctLoad - Math.max(0, gridW)));
+        lossW += dcInputFor(converted) - converted + idleW;
+      }
     } else if (running && pvW > 0) {
       // No AC output but PV can still charge the battery.
       batteryDcW = -Math.min(pvW * eta, chargeRoomW);
     }
 
     // Grid charging.
-    if (running && gridOk && this.settings.gridCharge && batteryDcW > -chargeRoomW && this.pack.state.soc < 0.98) {
+    const gridCharge = slot ? slot.gridCharge && soc < slot.socTarget : this.settings.gridCharge;
+    if (running && gridOk && gridCharge && batteryDcW > -chargeRoomW && this.pack.state.soc < 0.98) {
       const extra = Math.min(chargeRoomW + batteryDcW, this.settings.gridChargeCurrentA * vb);
       if (extra > 0) {
         batteryDcW -= extra;
@@ -370,25 +463,38 @@ export class Simulator {
     // ---- battery current through the real circuit
     const invCurrent = vb > 1 ? batteryDcW / vb : 0;
     const bus = solveBatteryBus(this.wires, this.switches, this.pack, invCurrent);
-    const rating = PROTECTION.dcBatteryBreakerRating.value;
-    if (this.switches.dcBreaker && bus.breakerCurrent > 1.13 * rating) {
-      this.dcThermal += ((bus.breakerCurrent / rating) ** 2 - 1) * dt;
-      if (this.dcThermal > 60) {
-        this.switches.dcBreaker = false;
-        this.raise('batteryShortTripped');
-      }
-    } else this.dcThermal = Math.max(0, this.dcThermal - dt);
+    this.inverterCurrent = invCurrent;
+    if (this.dcTrip.step(bus.breakerCurrent, dt) && this.switches.dcBreaker) {
+      this.switches.dcBreaker = false;
+      this.raise('breakerOverload', '125 A battery breaker');
+    }
     this.pack.step(bus.packCurrent, dt);
+
+    // ---- AC voltages and currents
+    this.acSolved = solveAcCircuit({
+      wires: this.wires, sw: this.switches, atsLinks: ac.atsLinks, gridVoltage: g,
+      inverterOutputOn: outputOn, gridConnected: gridOk, inverterVoltage: vOut,
+      injectedW: outputOn && gridOk ? servedLoad + ctLoad - gridW : 0,
+      loadW: demand,
+    });
+    const gridA = this.acSolved.gridBreakerCurrent;
+    if (this.gridTrip.step(gridA, dt) && this.switches.gridBreaker) {
+      this.switches.gridBreaker = false;
+      this.raise('breakerOverload', '20 A grid breaker');
+    }
+    const hot = this.wires.find((w) => {
+      const amps = Math.max(bus.wireCurrents.get(w.id) ?? 0, this.acSolved!.wireCurrent(w.id));
+      return amps > cableRating(w.mm2 ?? defaultCable(w.a, w.b).mm2);
+    });
+    if (hot) transient.add('cableOverload');
 
     // ---- energy counters (kWh)
     const h = dt / 3600 / 1000;
     this.energy.pv += pvW * h;
     this.energy.load += (servedLoad + gridDirectLoad) * h;
-    if (gridW > 0) this.energy.gridImport += (gridW + gridDirectLoad) * h;
-    else {
-      this.energy.gridExport += -gridW * h;
-      this.energy.gridImport += gridDirectLoad * h;
-    }
+    const gridNet = gridW + gridDirectLoad - ctLoad;
+    if (gridNet > 0) this.energy.gridImport += gridNet * h;
+    else this.energy.gridExport += -gridNet * h;
     if (batteryDcW > 0) this.energy.batteryOut += batteryDcW * h;
     else this.energy.batteryIn += -batteryDcW * h;
 
@@ -400,7 +506,7 @@ export class Simulator {
     return this.snapshot(
       { ...pv, powerW: pvW },
       servedLoad,
-      gridW + gridDirectLoad,
+      gridNet,
       lossW,
       bus.packCurrent,
       outputOn,
@@ -412,9 +518,20 @@ export class Simulator {
     );
   }
 
+  get clockHour(): number {
+    return (this.settings.startHour + this.t / 3600) % 24;
+  }
+
+  private activeSlot(): TouSlot | null {
+    const { enabled, slots } = this.settings.timeOfUse;
+    if (!enabled || !slots.length) return null;
+    const sorted = [...slots].sort((x, y) => x.fromHour - y.fromHour);
+    return [...sorted].reverse().find((s) => s.fromHour <= this.clockHour) ?? sorted[sorted.length - 1];
+  }
+
   /** Global scan on start, every interval, or when wiring or shading changes. */
   private needsScan(): boolean {
-    const key = JSON.stringify([this.wires.length, this.array.modules.map((m) => m.shade), Math.round(this.conditions.irradiance / 50)]);
+    const key = JSON.stringify([this.wires.map((w) => w.id), this.array.modules.map((m) => m.shade), Math.round(this.conditions.irradiance / 50)]);
     const changed = key !== this.scanKey;
     const due = this.settings.mpptGlobalScan && this.t - this.lastScan >= this.mpptScanIntervalS;
     if (changed || due || this.lastScan === -Infinity) {
@@ -461,10 +578,14 @@ export class Simulator {
         bmsOpen: this.pack.state.bmsOpen,
         bmsComms,
         lowSocLatched: this.lowSoc,
+        portVoltage: this.lastPort,
       },
+      spd: { dc: this.spdSpent.dc ? 'spent' : 'ok', ac: this.spdSpent.ac ? 'spent' : 'ok' },
+      gridBreakerCurrent: this.acSolved?.gridBreakerCurrent ?? 0,
+      clockHour: this.clockHour,
       ac: {
         dbFeed: ac?.dbFeed ?? 'none',
-        dbVoltage: outputOn || ac?.dbFeed === 'grid' ? (ac?.dbVoltage ?? 0) : 0,
+        dbVoltage: outputOn || ac?.dbFeed === 'grid' ? (this.acSolved?.boardVoltage ?? 0) : 0,
         changeoverPosition: ac?.changeoverPosition ?? 'none',
         gridAtInverter: ac?.gridAtInverter ?? false,
       },
@@ -479,42 +600,81 @@ export class Simulator {
   // ------------------------------------------------------------ instruments
 
   /**
-   * Multimeter between two terminals. DC mode reads circuit potentials; AC
-   * mode reads RMS voltage between conductors. Probes on circuits with no
-   * common reference read about 0 V, as a real meter would.
+   * Multimeter between two terminals. Voltage readings come from a solve of the
+   * circuit at its present operating point, cable drops included. Probes on
+   * circuits with no common reference read about 0 V, as a real meter would.
    */
-  measure(a: string, b: string, mode: 'dc' | 'ac'): { value: number; note?: string } {
+  measure(a: string, b: string, mode: MeterMode): MeterReading {
     const ta = TERMINAL.get(a);
     const tb = TERMINAL.get(b);
     if (!ta || !tb) throw new Error('Unknown terminal');
-    if (mode === 'ac') {
-      const ac = this.lastAc;
-      if (!ac) return { value: 0 };
-      const va = ac.lineVoltage.get(a) ?? 0;
-      const vb = ac.lineVoltage.get(b) ?? 0;
-      return { value: Math.abs(va - vb) };
-    }
-    if (ta.domain === 'battery' && tb.domain === 'battery') {
-      const pots = this.batteryPotentials();
-      return { value: (pots.get(a) ?? 0) - (pots.get(b) ?? 0) };
-    }
-    if (ta.domain === 'pv' && tb.domain === 'pv') {
-      const oc = this.array.openCircuit(this.wires, this.switches, this.conditions);
-      const scale = this.lastPvV > 0 && oc.voc > 0 ? this.lastPvV / oc.voc : 1;
-      return { value: (oc.terminalV(a) - oc.terminalV(b)) * scale, note: scale !== 1 ? 'Inverter is loading the string' : undefined };
-    }
-    return { value: 0, note: 'No common reference between these circuits' };
+    if (a === b) return mode === 'ohm' ? { value: 0 } : { value: 0, note: 'Both probes are on the same terminal' };
+    if (ta.domain === 'comm' || tb.domain === 'comm') return { value: 0, note: 'Data port: nothing to read with a multimeter' };
+    if (mode === 'ohm') return this.measureOhms(a, b);
+    if (mode === 'ac') return this.measureAc(a, b);
+    return this.measureDc(a, b);
   }
 
-  private batteryPotentials(): Map<string, number> {
-    // Re-solve and read every battery-domain terminal potential.
-    const out = new Map<string, number>();
-    const nets = new Nets(this.wires, closedLinks(this.switches));
-    const v = this.pack.state.bmsOpen ? 0 : this.pack.emf;
-    for (const [id, t] of TERMINAL) {
-      if (t.domain !== 'battery') continue;
-      out.set(id, nets.same(id, 'bat_p') ? v : 0);
-    }
-    return out;
+  private measureAc(a: string, b: string): MeterReading {
+    if (!isAcSide(a) || !isAcSide(b)) return { value: 0, note: 'Meter is on AC, this is a DC circuit' };
+    const va = this.acSolved?.voltage(a);
+    const vb = this.acSolved?.voltage(b);
+    if (va === undefined || vb === undefined) return { value: 0, note: 'Nothing is connected to one of these terminals' };
+    return { value: Math.abs(va - vb) };
   }
+
+  private measureDc(a: string, b: string): MeterReading {
+    if (!this.dcConnected(a, b)) {
+      const isAc = [a, b].every(isAcSide) && [a, b].some((id) => TERMINAL.get(id)!.domain === 'ac');
+      return { value: 0, note: isAc ? 'Meter is on DC, this is an AC circuit' : 'No common reference between these points' };
+    }
+    const pvSide = [a, b].some((id) => TERMINAL.get(id)!.domain === 'pv') || !this.dcBatteryCircuitHas(a);
+    if (pvSide) {
+      const loaded = this.lastPvV > 0;
+      const at = this.array.potentials(this.wires, this.switches, this.conditions, loaded ? this.lastPvV : null);
+      return { value: (at(a) ?? 0) - (at(b) ?? 0), note: loaded ? 'Inverter is loading the string' : undefined };
+    }
+    const bus = solveBatteryBus(this.wires, this.switches, this.pack, this.inverterCurrent);
+    return { value: (bus.potential(a) ?? 0) - (bus.potential(b) ?? 0) };
+  }
+
+  private dcNets(): Nets {
+    const nets = new Nets(this.wires, closedLinks(this.switches));
+    for (const m of MODULE_IDS) nets.union(`${m}_p`, `${m}_n`);
+    nets.union('bat_p', 'bat_n');
+    if (this.lastPvV > 0) nets.union('inv_mppt_p', 'inv_mppt_n');
+    return nets;
+  }
+
+  private dcConnected(a: string, b: string): boolean {
+    const nets = this.dcNets();
+    if (!nets.same(a, b)) return false;
+    return nets.members(a).some((id) => id === 'bat_p' || /^m\d_p$/.test(id));
+  }
+
+  private dcBatteryCircuitHas(id: string): boolean {
+    return this.dcNets().same(id, 'bat_p');
+  }
+
+  /** Resistance test: refuses on a live circuit, otherwise pushes 1 A through the dead wiring. */
+  private measureOhms(a: string, b: string): MeterReading {
+    const live = Math.max(Math.abs(this.measureDc(a, b).value), this.measureAc(a, b).value);
+    if (live > 1) return { value: NaN, state: 'live', note: 'Circuit is live. Isolate it before a resistance test' };
+    const c = new Circuit();
+    const links = closedLinks(this.switches, this.lastAc?.atsLinks ?? []);
+    const ac = stampAcWiring(c, this.wires, links);
+    for (const w of this.wires) if (!ac.has(w.id) && w.a !== w.b) c.resistor(w.a, w.b, wireResistance(w));
+    for (const l of links) if (!(isAcSide(l.a) && isAcSide(l.b))) c.resistor(l.a, l.b, l.resistance);
+    const demand = this.loads.filter((l) => l.on).reduce((sum, l) => sum + l.watts, 0);
+    if (demand > 0) c.resistor('db_l', 'db_n', loadResistance(demand));
+    c.currentSource(b, a, 1e-3, 'meter');
+    const r = c.solve();
+    const ohms = Math.abs(c.voltage(r, a) - c.voltage(r, b)) / 1e-3;
+    return ohms > 1e6 ? { value: Infinity, state: 'open', note: 'Open circuit' } : { value: ohms };
+  }
+}
+
+function cableRating(mm2: number): number {
+  const table = CABLE_RATING_A.value;
+  return (table.filter(([size]) => size <= mm2).pop() ?? table[0])[1];
 }

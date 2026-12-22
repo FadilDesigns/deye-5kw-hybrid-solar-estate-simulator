@@ -16,14 +16,15 @@ export function referencePv(topology: Topology): [string, string][] {
   const toBreaker: [string, string][] = [
     ['pvmcb_out_p', 'inv_pv1_p'],
     ['pvmcb_out_n', 'inv_pv1_n'],
-    ['pvspd_p', 'inv_pv1_p'],
-    ['pvspd_n', 'inv_pv1_n'],
+    ['pvmcb_out_p', 'pvspd_p'],
+    ['pvmcb_out_n', 'pvspd_n'],
     ['pvspd_pe', 'pe_2'],
   ];
   if (topology === '4S') {
     return [
       ['m1_n', 'm2_p'], ['m2_n', 'm3_p'], ['m3_n', 'm4_p'],
-      ['m1_p', 'pvmcb_in_p'], ['m4_n', 'pvmcb_in_n'],
+      ['m1_p', 'comb_p'], ['m4_n', 'comb_n'],
+      ['comb_p', 'pvmcb_in_p'], ['comb_n', 'pvmcb_in_n'],
       ...toBreaker,
     ];
   }
@@ -47,8 +48,8 @@ export const REFERENCE_AC: [string, string][] = [
   ['sup_n', 'gmcb_in_n'],
   ['gmcb_out_l', 'inv_grid_l'],
   ['gmcb_out_n', 'inv_grid_n'],
-  ['acspd_l', 'gmcb_out_l'],
-  ['acspd_n', 'gmcb_out_n'],
+  ['gmcb_out_l', 'acspd_l'],
+  ['gmcb_out_n', 'acspd_n'],
   ['acspd_pe', 'pe_3'],
   ['inv_load_l', 'ats_inv_l'],
   ['inv_load_n', 'ats_inv_n'],

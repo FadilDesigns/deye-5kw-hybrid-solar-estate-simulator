@@ -1,11 +1,11 @@
-import { TERMINAL } from './catalogue';
+import { TERMINAL, type InternalLink } from './catalogue';
 import { Nets, closedLinks, usedTerminals, type SwitchState, type Wire } from './netlist';
 import type { FaultId } from '../data/faults';
 
 /**
- * AC side by connectivity. Conductor impedances are tiny compared with any
- * load, so for a learner-level model the questions are topological: which
- * source reaches which terminal, on which conductor, through which breaker.
+ * AC side by connectivity: which source reaches which terminal, on which
+ * conductor, through which breaker. Voltages and currents come from the
+ * circuit solve in acCircuit.ts.
  */
 export interface AcInput {
   wires: Wire[];
@@ -33,8 +33,8 @@ export interface AcResult {
   /** Breakers the analysis says must trip now. */
   trips: ('gridBreaker')[];
   faults: FaultId[];
-  /** AC voltage of a terminal relative to neutral of its source (for the meter). */
-  lineVoltage: Map<string, number>;
+  /** Changeover contacts that are closed in this position. */
+  atsLinks: InternalLink[];
   nets: Nets;
 }
 
@@ -122,20 +122,10 @@ export function analyseAc(inp: AcInput): AcResult {
 
   // ---- earthing
   const needsEarth = ['inv_pe', 'db_pe'];
-  if (needsEarth.some((t) => !peNet(t)) && (used.has('inv_grid_l') || used.has('inv_load_l'))) faults.push('noEarth');
+  if (needsEarth.some((t) => !peNet(t)) && (used.has('inv_grid_l') || used.has('inv_load_l') || used.has('db_l'))) faults.push('noEarth');
   const spdUsed = (p: string[]) => p.some((t) => used.has(t));
   if ((spdUsed(['pvspd_p', 'pvspd_n']) && !peNet('pvspd_pe')) || (spdUsed(['acspd_l', 'acspd_n']) && !peNet('acspd_pe')))
     faults.push('spdNotEarthed');
-
-  // ---- line voltage at every AC terminal, for the multimeter
-  const lineVoltage = new Map<string, number>();
-  for (const [id, t] of TERMINAL) {
-    if (t.domain !== 'ac' && t.domain !== 'earth') continue;
-    let v = 0;
-    if (supplyLive && nets.same(id, 'sup_l')) v = inp.gridVoltage;
-    else if (inp.inverterOutputOn && nets.same(id, 'inv_load_l')) v = inp.inverterOutputVoltage;
-    lineVoltage.set(id, v);
-  }
 
   return {
     gridAtInverter: gridAtInverter || gridAtInverterSwapped,
@@ -146,7 +136,7 @@ export function analyseAc(inp: AcInput): AcResult {
     changeoverPosition,
     trips,
     faults,
-    lineVoltage,
+    atsLinks,
     nets,
   };
 }

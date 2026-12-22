@@ -102,6 +102,51 @@ export const PROTECTION = {
   gridBreakerRating: sourced(20, 'A', 'Reference design', true),
   /** DC breaker magnetic trip as a multiple of rating. */
   magneticTripMultiple: sourced(10, '×In', TYPICAL, false),
+  /** Pack current above which the simulator treats the battery circuit as shorted. */
+  batteryShortCurrent: sourced(300, 'A', TYPICAL, false, 'Three times the BMS discharge limit'),
+  /**
+   * Thermal trip: first-order heating model. Together these satisfy the
+   * conventional points usually quoted for IEC 60898-1: no trip at 1.13 In,
+   * trip within 1 h at 1.45 In, trip between 1 s and 60 s at 2.55 In.
+   */
+  thermalTripHeat: sourced(1.45, '×In²', 'Fitted to the IEC 60898-1 conventional points', false, 'Check the points against the standard'),
+  thermalTimeConstant: sourced(120, 's', 'Fitted to the IEC 60898-1 conventional points', false),
+};
+
+/** Supply and AC circuit impedances used for voltage drop. */
+export const AC_CIRCUIT = {
+  supplyLoopImpedance: sourced(
+    0.35, 'Ω', 'Maximum external loop impedance commonly declared for TN-C-S supplies (UK practice)', false,
+    'Site value must be measured',
+  ),
+  inverterOutputImpedance: sourced(0.02, 'Ω', TYPICAL, false),
+  passthroughImpedance: sourced(0.01, 'Ω', TYPICAL, false, 'Grid relay and internal wiring, per conductor'),
+};
+
+/** Continuous current rating of copper PVC cable, two loaded conductors, clipped direct. */
+export const CABLE_RATING_A = sourced(
+  [
+    [1.5, 19.5], [2.5, 27], [4, 36], [6, 46], [10, 63], [16, 85], [25, 112], [35, 138], [50, 168],
+  ] as [number, number][],
+  'A',
+  'IEC 60364-5-52 Table B.52.4 method C, values as commonly quoted',
+  false,
+  'Check against the published table; no correction for heat or grouping',
+);
+
+/** Surge test. A surge splits between the two conductors of the circuit it arrives on. */
+export const SURGE = {
+  frontTime: sourced(8e-6, 's', '8/20 µs current wave (IEC 61643 test wave)', false),
+  leadInductance: sourced(1e-6, 'H/m', 'Common rule of thumb for a straight conductor', false),
+  dcProtectionLevel: sourced(2200, 'V', TYPICAL, false, 'Up of a 600 V DC Type 2 SPD; read from the SPD used'),
+  acProtectionLevel: sourced(1500, 'V', TYPICAL, false, 'Up of a 275 V AC Type 2 SPD; read from the SPD used'),
+  nominalDischargeCurrent: sourced(20000, 'A', TYPICAL, false, 'In per pole; read from the SPD used'),
+  dcWithstand: sourced(4000, 'V', 'IEC 60664-1 rated impulse voltage, 600 V system, category II', false, 'Check table'),
+  acWithstand: sourced(4000, 'V', 'IEC 60664-1 rated impulse voltage, 300 V system, category III', false, 'Check table'),
+  /** Conductor-to-earth voltage with nothing to divert the surge. */
+  unprotectedVoltage: sourced(6000, 'V', TYPICAL, false),
+  inducedCurrent: sourced(5000, 'A', 'Training case: surge induced by a nearby strike', false),
+  severeCurrent: sourced(50000, 'A', 'Training case: strike close to the building', false),
 };
 
 /** Copper resistivity at 20 °C. */

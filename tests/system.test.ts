@@ -1,26 +1,5 @@
-import { Simulator } from '../src/engine/system/simulator';
-import { referenceWiring, type Topology } from '../src/engine/system/reference';
-
-function build(topology: Topology = '4S', opts: { skip?: string[]; extra?: [string, string][] } = {}) {
-  const sim = new Simulator();
-  for (const [a, b] of referenceWiring(topology)) {
-    if (opts.skip?.includes(`${a}-${b}`)) continue;
-    sim.connect(a, b);
-  }
-  for (const [a, b] of opts.extra ?? []) sim.connect(a, b);
-  return sim;
-}
-
-function energise(sim: Simulator, seconds = 8) {
-  sim.set('dcBreaker', true);
-  sim.set('pvBreaker', true);
-  sim.set('pvIsolator', true);
-  sim.set('gridBreaker', true);
-  sim.set('inverterPower', true);
-  let s = sim.step(1);
-  for (let k = 1; k < seconds; k++) s = sim.step(1);
-  return s;
-}
+import type { Topology } from '../src/engine/system/reference';
+import { build, energise } from './helpers';
 
 describe('reference installation', () => {
   it('4S string runs inside the MPPT window and powers the loads', () => {
@@ -77,7 +56,7 @@ describe('reference installation', () => {
     const s = sim.step(1);
     expect(s.inverter.outputOn).toBe(true);
     expect(s.battery.current).toBeGreaterThan(0);
-    expect(s.ac.dbVoltage).toBe(230);
+    expect(s.ac.dbVoltage).toBeCloseTo(230, 0);
   });
 
   it('stops discharging at shutdown SoC and falls back to grid', () => {
@@ -96,7 +75,7 @@ describe('reference installation', () => {
     const s = energise(sim);
     expect(s.active).toContain('gridOutOfRange');
     expect(s.inverter.gridConnected).toBe(false);
-    expect(s.ac.dbVoltage).toBe(230);
+    expect(s.ac.dbVoltage).toBeCloseTo(230, 0);
   });
 });
 
@@ -261,7 +240,7 @@ describe('instruments', () => {
   it('multimeter reads 230 V AC at the board and 0 V neutral to earth', () => {
     const sim = build('4S');
     energise(sim);
-    expect(sim.measure('db_l', 'db_n', 'ac').value).toBe(230);
-    expect(sim.measure('db_n', 'pe_1', 'ac').value).toBe(0);
+    expect(sim.measure('db_l', 'db_n', 'ac').value).toBeCloseTo(230, 0);
+    expect(sim.measure('db_n', 'pe_1', 'ac').value).toBeLessThan(0.5);
   });
 });
