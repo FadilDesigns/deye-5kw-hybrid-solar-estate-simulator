@@ -3,12 +3,14 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   base: './',
+  worker: { format: 'es' },
   build: {
+    target: 'es2022',
     chunkSizeWarningLimit: 800,
     rollupOptions: {
       input: {
-        main: resolve(__dirname, 'index.html'),
-        lab: resolve(__dirname, 'lab.html'),
+        main: resolve(import.meta.dirname, 'index.html'),
+        lab: resolve(import.meta.dirname, 'lab.html'),
       },
     },
   },

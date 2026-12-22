@@ -1,27 +1,37 @@
 {
   "name": "deye-5kw-hybrid-solar-estate-simulator",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "Learner-centred hybrid solar installation simulator with a physics-based engine",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "vite build",
+    "lint": "eslint . && node scripts/check-text.mjs",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "e2e": "playwright test",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run build && npm run e2e"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^22.20.8",
     "@types/three": "^0.164.1",
-    "autoprefixer": "^10.7.1",
-    "postcss": "^8.5.34",
-    "tailwindcss": "^3.4.19",
+    "eslint": "^10.17.0",
     "typescript": "^5.9.3",
+    "typescript-eslint": "^8.77.0",
     "vite": "^6.4.6",
     "vitest": "^3.2.7"
   },
   "dependencies": {
-    "@fontsource/inter": "^5.3.1",
-    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/b612-mono": "^5.3.1",
+    "@fontsource/barlow": "^5.3.1",
+    "dseg": "^0.46.0",
     "three": "^0.164.1"
+  },
+  "overrides": {
+    "playwright-core": "1.63.0"
   }
 }

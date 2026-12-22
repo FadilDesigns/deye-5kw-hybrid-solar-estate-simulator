@@ -1,4 +1,3 @@
-import { FAULTS } from '../engine/data/faults';
 import type { EngineClient } from '../engine/host/client';
 import type { Patch, Probes, StepResult, Trace } from '../engine/host/host';
 import { TERMINAL } from '../engine/system/catalogue';
@@ -84,7 +83,12 @@ export class Installation {
   probes: { red: string | null; black: string | null; mode: Probes['mode'] } = { red: null, black: null, mode: 'dc' };
   reading: MeterReading | null = null;
   snapshot: Snapshot | null = null;
+  /** Simulated seconds per real second; 0 = paused. */
   timeScale = 60;
+  /** A fault is planted and not yet named: alarms then show symptoms only. */
+  diagnosing = false;
+  /** Everything that happened since the site was loaded, oldest first. */
+  events: Event[] = [];
 
   private revision = 0;
   private stepping = false;
@@ -223,6 +227,7 @@ export class Installation {
   async load(setup: Setup): Promise<void> {
     this.generation++;
     this.history = [];
+    this.events = [];
     this.wires = [...SUPPLY_TAILS, ...this.make(setup.wires), ...this.make(setup.hidden ?? [], { hidden: true })];
     this.switches = { ...ALL_OFF, ...setup.switches };
     this.conditions = { ...DEFAULT_CONDITIONS, ...setup.conditions };
@@ -279,7 +284,10 @@ export class Installation {
       this.switches = { ...r.snapshot.switches };
       if (JSON.stringify(this.switches) !== before) this.emit('controls');
     }
-    for (const e of r.events) this.emit('alarm', e);
+    for (const e of r.events) {
+      this.events.push(e);
+      this.emit('alarm', e);
+    }
     this.emit('step', r.snapshot);
   }
 
@@ -332,7 +340,3 @@ export class Installation {
 
 export const terminalLabel = (id: string) => TERMINAL.get(id)?.label ?? id;
 
-const RANK = { hazard: 0, fault: 1, warning: 2, info: 3 } as const;
-/** Active alarms, most serious first. */
-export const sortedAlarms = (s: Snapshot | null) =>
-  [...(s?.active ?? [])].sort((x, y) => RANK[FAULTS[x].severity] - RANK[FAULTS[y].severity]);

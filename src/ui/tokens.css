@@ -1,0 +1,131 @@
+@import '@fontsource/barlow/latin-400.css';
+@import '@fontsource/barlow/latin-500.css';
+@import '@fontsource/barlow/latin-600.css';
+@import '@fontsource/barlow/latin-700.css';
+@import '@fontsource/b612-mono/latin-400.css';
+@import '@fontsource/b612-mono/latin-700.css';
+@font-face {
+  font-family: 'DSEG7';
+  src: url('../../node_modules/dseg/fonts/DSEG7-Classic/DSEG7Classic-Bold.woff2') format('woff2');
+  font-display: swap;
+}
+
+/* The interface is ink on drawing paper. Colour is kept for conductors and status. See docs/design-system.md. */
+:root {
+  color-scheme: light;
+  --sheet: #eef0ea;
+  --panel: #fbfbf8;
+  --panel-2: #f3f4ee;
+  --ink: #16201e;
+  --ink-2: #4a5753;
+  --rule: #c9cfc6;
+  --rule-strong: #7e8a84;
+  --on-ink: #fbfbf8;
+  --focus: #0b62c4;
+  --grid-line: rgb(22 32 30 / 0.05);
+
+  /* Conductors, IEC 60445 */
+  --line: #7a4a21;
+  --neutral: #0b62c4;
+  --earth: #1f7a3a;
+  --earth-2: #f2c81f;
+  --dc-pos: #c0241a;
+  --dc-neg: #16201e;
+  --dc-neg-ring: #16201e;
+  --comms: #6a42a8;
+  --on-conductor: #ffffff;
+
+  /* Status: always with a shape and a word */
+  --hazard: #a81c14;
+  --hazard-bg: #fbe9e6;
+  --warn: #7c5200;
+  --warn-bg: #fbf1d9;
+  --good: #1a6b32;
+  --good-bg: #e5f2e6;
+
+  /* Instruments */
+  --lcd: #c3cdb6;
+  --lcd-ink: #141b12;
+  --display: #0d2b2c;
+  --display-ink: #cdf5e6;
+  --display-dim: #93c4b7;
+  --display-alarm: #ffb4a8;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --sheet: #101514;
+    --panel: #18201e;
+    --panel-2: #1f2927;
+    --ink: #eaefea;
+    --ink-2: #a9b5af;
+    --rule: #2e3936;
+    --rule-strong: #71807a;
+    --on-ink: #101514;
+    --focus: #8cc4ff;
+    --grid-line: rgb(234 239 234 / 0.04);
+    --line: #b9793f;
+    --neutral: #5aa5f5;
+    --earth: #4fb76a;
+    --dc-pos: #f0645a;
+    --dc-neg: #0b0f0e;
+    --dc-neg-ring: #a9b5af;
+    --comms: #b494ec;
+    --on-conductor: #0b0f0e;
+    --hazard: #ff9a8f;
+    --hazard-bg: #3a1b18;
+    --warn: #f0c263;
+    --warn-bg: #33290f;
+    --good: #7fd495;
+    --good-bg: #17301e;
+  }
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --sheet: #101514;
+  --panel: #18201e;
+  --panel-2: #1f2927;
+  --ink: #eaefea;
+  --ink-2: #a9b5af;
+  --rule: #2e3936;
+  --rule-strong: #71807a;
+  --on-ink: #101514;
+  --focus: #8cc4ff;
+  --grid-line: rgb(234 239 234 / 0.04);
+  --line: #b9793f;
+  --neutral: #5aa5f5;
+  --earth: #4fb76a;
+  --dc-pos: #f0645a;
+  --dc-neg: #0b0f0e;
+  --dc-neg-ring: #a9b5af;
+  --comms: #b494ec;
+  --on-conductor: #0b0f0e;
+  --hazard: #ff9a8f;
+  --hazard-bg: #3a1b18;
+  --warn: #f0c263;
+  --warn-bg: #33290f;
+  --good: #7fd495;
+  --good-bg: #17301e;
+}
+
+:root {
+  /* Type. Nothing is set below 13 px. */
+  --font: 'Barlow', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'B612 Mono', ui-monospace, 'Cascadia Mono', monospace;
+  --segment: 'DSEG7', var(--mono);
+  --t-s: 0.8125rem;
+  --t-m: 0.9375rem;
+  --t-l: 1.0625rem;
+  --t-xl: 1.375rem;
+  --t-2xl: 1.75rem;
+
+  /* Space, 4 px steps */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --target: 44px;
+  --radius: 3px;
+}

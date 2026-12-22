@@ -169,6 +169,8 @@ export class Simulator {
   halted = false;
   events: Event[] = [];
   private latched = new Set<FaultId>();
+  /** Conditions seen in the previous step. */
+  private present = new Set<FaultId>();
   private lowSoc = false;
   private dcTrip = new ThermalTrip(PROTECTION.dcBatteryBreakerRating.value);
   private gridTrip = new ThermalTrip(PROTECTION.gridBreakerRating.value);
@@ -216,6 +218,7 @@ export class Simulator {
   resetScenario(): void {
     this.halted = false;
     this.latched.clear();
+    this.present.clear();
     this.events = [];
     this.inverterState = 'off';
     this.pack.reset();
@@ -498,9 +501,11 @@ export class Simulator {
     if (batteryDcW > 0) this.energy.batteryOut += batteryDcW * h;
     else this.energy.batteryIn += -batteryDcW * h;
 
+    // Log a condition when it begins, not for as long as it lasts. One that flickers is logged once a minute at most.
     for (const f of transient) {
-      if (!this.events.some((e) => e.fault === f && this.t - e.t < 60)) this.events.push({ t: this.t, fault: f });
+      if (!this.present.has(f) && !this.events.some((e) => e.fault === f && this.t - e.t < 60)) this.events.push({ t: this.t, fault: f });
     }
+    this.present = transient;
     const active = [...new Set([...this.latched, ...transient])];
     this.lastAc = ac;
     return this.snapshot(

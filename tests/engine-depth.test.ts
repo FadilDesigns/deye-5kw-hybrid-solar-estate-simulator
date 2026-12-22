@@ -1,4 +1,6 @@
 import { ThermalTrip } from '../src/engine/system/breaker';
+import { referenceWiring } from '../src/engine/system/reference';
+import { Simulator } from '../src/engine/system/simulator';
 import { build, energise, run } from './helpers';
 
 const kettleLoad = (watts: number) => [{ id: 'test', label: 'Test load', watts, on: true }];
@@ -228,5 +230,22 @@ describe('work modes', () => {
     const inW = s.pv.powerW + port + s.inverter.gridW;
     // Battery conversion loss (3 %) is not part of the reported inverter losses.
     expect(Math.abs(inW - s.inverter.loadW - s.inverter.lossesW)).toBeLessThan(0.05 * s.pv.powerW);
+  });
+});
+
+describe('event log', () => {
+  it('logs a lasting condition once, and again after it has gone and come back', () => {
+    const sim = new Simulator();
+    sim.conditions.gridVoltage = 230;
+    for (const [a, b] of referenceWiring('2S2P')) sim.connect(a, b);
+    Object.assign(sim.switches, { dcBreaker: true, pvBreaker: true, gridBreaker: true, pvIsolator: true, inverterPower: true });
+    const logged = () => sim.events.filter((e) => e.fault === 'pvBelowStart').length;
+    for (let k = 0; k < 40; k++) sim.step(15);
+    expect(logged()).toBe(1);
+    sim.set('pvIsolator', false);
+    for (let k = 0; k < 5; k++) sim.step(15);
+    sim.set('pvIsolator', true);
+    for (let k = 0; k < 5; k++) sim.step(15);
+    expect(logged()).toBe(2);
   });
 });

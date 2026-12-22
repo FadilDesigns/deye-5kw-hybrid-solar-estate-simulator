@@ -50,6 +50,7 @@ export class ScenarioRunner {
   constructor(readonly scenario: Scenario, private site: Installation, private now: () => number = () => Date.now()) {
     this.steps = scenario.steps.map(fresh);
     this.startedAt = now();
+    site.diagnosing = this.diagnosing;
     site.on('measured', (m) => {
       if (!this.active) return;
       this.stepMeasurements.push(m);
@@ -58,6 +59,7 @@ export class ScenarioRunner {
       this.evaluate();
     });
     site.on('traced', (t) => {
+      if (!this.active) return;
       this.trace = t;
       this.evaluate();
     });
@@ -73,6 +75,13 @@ export class ScenarioRunner {
   /** Stop listening; another scenario takes over. */
   stop(): void {
     this.active = false;
+    this.site.diagnosing = false;
+  }
+
+  /** True until the learner has named the planted fault. */
+  get diagnosing(): boolean {
+    const naming = this.scenario.steps.findIndex((s) => s.kind === 'choose');
+    return this.scenario.mode === 'diagnose' && !this.steps[naming].done;
   }
 
   get step(): Step {
@@ -123,6 +132,7 @@ export class ScenarioRunner {
 
   private complete(): void {
     this.state.done = true;
+    this.site.diagnosing = this.diagnosing;
     this.record('completed-step', this.step.title);
     this.onChange();
   }

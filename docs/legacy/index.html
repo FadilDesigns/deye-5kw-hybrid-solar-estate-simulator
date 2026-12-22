@@ -1,17 +1,320 @@
-    import * as THREE from 'three';
-    import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-    import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-    import { Simulator } from '../engine/system/simulator';
-    import { FAULTS } from '../engine/data/faults';
-    import { toEngineWires, pluggedAppliances, isPlugSide, OUTLETS, PLUGS, studDomain, autoProbe, STUD_CONDUCTORS } from './bridge';
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Deye SUN-5K Hybrid Solar &amp; Estate Simulator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #0b1120;
+    }
+    #canvas-container { width: 100%; height: 100%; position: relative; }
+    canvas { display: block; width: 100%; height: 100%; outline: none; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .glass {
+      background: rgba(15, 23, 42, 0.84);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    .glass-light {
+      background: rgba(30, 41, 59, 0.76);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none;
+      height: 6px; border-radius: 999px; background: rgba(148,163,184,0.28); outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 16px; height: 16px; border-radius: 50%;
+      background: #0ea5e9; border: 2px solid #fff; cursor: pointer;
+      box-shadow: 0 0 10px rgba(14, 165, 233, 0.65);
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.164.1/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.164.1/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="text-slate-100">
+  <div id="canvas-container"></div>
 
-    // The circuit engine decides every electrical outcome in this scene.
-    const sim = new Simulator();
-    sim.pack.state.soc = 0.72;
-    window.sim = sim;
+  <!-- Top-Left: Collapsible Guided Installation & Mode Switcher -->
+  <div id="guide-panel" class="fixed top-3 left-3 z-20 w-72 sm:w-80 glass rounded-2xl transition-all duration-300">
+    <div class="flex items-center justify-between px-4 py-3 border-b border-slate-700/60">
+      <div class="flex items-center gap-2">
+        <span class="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse"></span>
+        <h1 class="text-xs sm:text-sm font-bold tracking-wide text-white uppercase">Deye SUN-5K Estate Solar</h1>
+      </div>
+      <button id="btn-toggle-guide" class="text-slate-300 hover:text-white text-xs px-2 py-1 rounded-lg glass-light transition">
+        Hide
+      </button>
+    </div>
+
+    <div id="guide-body" class="p-3.5 space-y-2.5">
+      <!-- Mode Switcher -->
+      <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-900/70 border border-slate-700/60">
+        <button id="mode-beginner" class="py-1.5 text-xs font-semibold rounded-lg bg-emerald-500 text-slate-950 shadow transition">
+          Beginner Guide
+        </button>
+        <button id="mode-pro" class="py-1.5 text-xs font-semibold rounded-lg text-slate-300 hover:text-white transition">
+          Pro Sandbox
+        </button>
+      </div>
+
+      <!-- Progress Bar -->
+      <div>
+        <div class="flex justify-between text-[11px] text-slate-300 mb-1">
+          <span id="step-counter" class="font-semibold">Step 1 of 22</span>
+          <span id="step-pct" class="mono text-emerald-400">0%</span>
+        </div>
+        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="progress-bar" class="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Active Step Card -->
+      <div id="active-step-card" class="p-3 rounded-xl bg-slate-900/80 border border-sky-500/35">
+        <div id="step-phase" class="text-[10px] font-bold uppercase tracking-wider text-sky-400 mb-0.5">Phase 1: 51.2V Battery DC First</div>
+        <div id="step-title" class="text-xs font-bold text-white mb-1">Connect Battery Negative to Busbar</div>
+        <p id="step-desc" class="text-[11px] text-slate-300 leading-relaxed">
+          Click the pulsing BAT- terminal on the 5.12kWh Deye battery, then click BUS IN.
+        </p>
+      </div>
+
+      <!-- Deye Hardware Quick Controls -->
+      <div class="grid grid-cols-2 gap-1.5">
+        <button id="btn-deye-cover" class="py-1.5 px-2 rounded-xl text-[10px] font-bold bg-sky-500/20 text-sky-200 border border-sky-400/40 hover:bg-sky-500/35 transition">
+          Deye Cover: Closed
+        </button>
+        <button id="btn-deye-page" class="py-1.5 px-2 rounded-xl text-[10px] font-bold bg-indigo-500/20 text-indigo-200 border border-indigo-400/40 hover:bg-indigo-500/35 transition">
+          LCD Page: 1/3 Flow
+        </button>
+      </div>
+
+      <!-- Interactive Tips -->
+      <div class="text-[10.5px] text-slate-400 leading-snug bg-slate-900/40 rounded-xl p-2 border border-slate-700/40">
+        <span class="text-sky-400 font-semibold">Tips:</span> Switch to <span class="text-cyan-300 font-semibold">Under Canopy</span> to manually wire the 4 carport solar panels in <span class="mono text-slate-200">4S</span>, <span class="mono text-slate-200">2S2P</span>, or <span class="mono text-slate-200">4P</span>!
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-Right: Live Telemetry & Quick Controls -->
+  <div id="telemetry-panel" class="fixed top-3 right-3 z-20 w-72 sm:w-80 glass rounded-2xl p-3.5 space-y-2.5">
+    <div class="flex items-center justify-between">
+      <span class="text-xs font-bold uppercase tracking-wider text-slate-200">Deye SUN-5K Telemetry</span>
+      <button id="btn-mode-ats" class="px-2.5 py-1 rounded-lg text-[11px] font-bold mono bg-indigo-500/25 border border-indigo-400/50 text-indigo-200 hover:bg-indigo-500/40 transition">
+        MODE: SBU
+      </button>
+    </div>
+
+    <!-- 2x2 Metrics Grid -->
+    <div class="grid grid-cols-2 gap-2">
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60">
+        <div class="text-[10px] uppercase text-slate-400 font-semibold">Solar PV (1800W)</div>
+        <div id="tel-pv" class="text-base font-bold mono text-emerald-400">0 W</div>
+        <div id="tel-pv-sub" class="text-[10px] text-slate-400 mono">0.0V / 0.0A</div>
+      </div>
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60">
+        <div class="text-[10px] uppercase text-slate-400 font-semibold">AC Load</div>
+        <div id="tel-load" class="text-base font-bold mono text-amber-400">0 W</div>
+        <div id="tel-load-sub" class="text-[10px] text-slate-400 mono">230V AC • 50Hz</div>
+      </div>
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60">
+        <div class="text-[10px] uppercase text-slate-400 font-semibold">5.12kWh LiFePO4</div>
+        <div id="tel-batt-v" class="text-base font-bold mono text-cyan-300">52.40 V</div>
+        <div id="tel-batt-a" class="text-[10px] text-slate-400 mono">0.0A • 72.0%</div>
+      </div>
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60">
+        <div class="text-[10px] uppercase text-slate-400 font-semibold">Utility Grid</div>
+        <div id="tel-grid" class="text-base font-bold mono text-violet-400">OFFLINE</div>
+        <div id="tel-grid-sub" class="text-[10px] text-slate-400 mono">20A AC Breaker</div>
+      </div>
+    </div>
+
+    <!-- Automatic Changeover (ATS Bypass) & Surge Protection Status -->
+    <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60 space-y-1.5">
+      <div class="flex items-center justify-between">
+        <span class="text-[10px] uppercase text-slate-400 font-semibold">Changeover (ATS)</span>
+        <button id="btn-changeover-mode" class="px-2 py-0.5 rounded text-[10px] font-bold mono bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 hover:bg-cyan-500/35 transition">
+          ATS: AUTO
+        </button>
+      </div>
+      <div class="flex items-center justify-between text-[10px]">
+        <span id="tel-ats-source" class="mono font-bold text-slate-400">OFFLINE</span>
+        <div class="flex items-center gap-1">
+          <span id="badge-pv-spd" class="mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">PV SPD</span>
+          <span id="badge-ac-spd" class="mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">AC SPD</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Battery SoC Bar -->
+    <div>
+      <div class="flex justify-between text-[10px] text-slate-300 mb-1">
+        <span>51.2V 100Ah State of Charge</span>
+        <span id="tel-soc-label" class="mono font-bold text-cyan-300">72.0%</span>
+      </div>
+      <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+        <div id="tel-soc-bar" class="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-300" style="width: 72%"></div>
+      </div>
+    </div>
+
+    <!-- Solar Array Topology Readout & Quick Wiring Presets -->
+    <div class="pt-1.5 border-t border-slate-700/60">
+      <div class="flex items-center justify-between text-[10px] mb-1.5">
+        <span class="uppercase text-slate-400 font-semibold">Carport String</span>
+        <span id="tel-topology" class="mono font-bold px-2 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-600/60">Open Circuit</span>
+      </div>
+      <div class="grid grid-cols-5 gap-1">
+        <button id="btn-arr-view" class="py-1 px-1 rounded-lg text-[10px] font-bold bg-sky-500/25 text-sky-200 border border-sky-400/45 hover:bg-sky-500/40 transition" title="Move camera under the back of the solar panels to wire manually">Back View</button>
+        <button id="btn-arr-4s" class="py-1 px-1 rounded-lg text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 hover:bg-emerald-500/35 transition">4S</button>
+        <button id="btn-arr-2s2p" class="py-1 px-1 rounded-lg text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 hover:bg-cyan-500/35 transition">2S2P</button>
+        <button id="btn-arr-4p" class="py-1 px-1 rounded-lg text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/40 hover:bg-amber-500/35 transition">4P</button>
+        <button id="btn-arr-clear" class="py-1 px-1 rounded-lg text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-400/40 hover:bg-rose-500/35 transition">Clear</button>
+      </div>
+    </div>
+
+    <!-- Sun Irradiance Slider -->
+    <div class="pt-1 border-t border-slate-700/60">
+      <div class="flex justify-between items-center text-[11px] mb-1">
+        <span class="font-semibold text-amber-300">Sun Irradiance</span>
+        <span id="irradiance-val" class="mono font-bold text-white">850 W/m²</span>
+      </div>
+      <input id="irradiance-slider" type="range" min="0" max="1000" step="10" value="850" class="w-full" />
+    </div>
+
+    <!-- Quick Appliance Switches -->
+    <div class="pt-1 border-t border-slate-700/60">
+      <div class="text-[10px] uppercase text-slate-400 font-semibold mb-1.5">Quick AC Load Switches</div>
+      <div class="grid grid-cols-3 gap-1.5">
+        <button id="q-lamp" class="py-1.5 px-1 rounded-lg text-[10px] font-bold bg-amber-500/25 text-amber-200 border border-amber-400/40 transition">
+          Lamp 40W
+        </button>
+        <button id="q-fan" class="py-1.5 px-1 rounded-lg text-[10px] font-bold bg-cyan-500/25 text-cyan-200 border border-cyan-400/40 transition">
+          Fan 65W
+        </button>
+        <button id="q-freezer" class="py-1.5 px-1 rounded-lg text-[10px] font-bold bg-sky-500/25 text-sky-200 border border-sky-400/40 transition">
+          Freezer 180W
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Digital Multimeter Floating Card -->
+  <div id="multimeter-panel" class="fixed bottom-16 left-3 z-20 w-60 glass rounded-2xl p-3 space-y-1.5">
+    <div class="flex items-center justify-between">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-amber-300">Digital Multimeter</span>
+      <span id="mm-mode" class="mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300 border border-slate-700">AUTO V</span>
+    </div>
+    <div id="mm-val" class="mono text-xl font-extrabold text-emerald-400 tracking-tight bg-slate-950/90 px-2.5 py-1.5 rounded-xl border border-slate-700/70">
+      0.00 V
+    </div>
+    <div id="mm-label" class="text-[10.5px] text-slate-300 truncate">Hover or click any terminal...</div>
+  </div>
+
+  <!-- Fault Injection & Troubleshooting Lab Drawer -->
+  <div id="fault-panel" class="hidden fixed bottom-16 right-3 z-20 w-80 glass rounded-2xl p-3.5 space-y-2.5">
+    <div class="flex items-center justify-between border-b border-slate-700/60 pb-2">
+      <span class="text-xs font-bold uppercase tracking-wider text-rose-300">Fault Injection &amp; Lab</span>
+      <button id="btn-close-fault" class="text-xs text-slate-400 hover:text-white px-2 py-0.5 rounded glass-light">Close</button>
+    </div>
+
+    <div class="space-y-2 text-xs">
+      <!-- Partial Shading Experiment -->
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60 flex items-center justify-between">
+        <div>
+          <div class="font-semibold text-slate-200">Shade Panel 1 (80%)</div>
+          <div class="text-[10px] text-slate-400">Only 4S reaches the 150V MPPT window</div>
+        </div>
+        <button id="btn-fault-shade" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-600 transition">
+          OFF
+        </button>
+      </div>
+
+      <!-- Surge Strike & SPD Test -->
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60 space-y-1.5">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="font-semibold text-slate-200">Lightning / Grid Surge</div>
+            <div class="text-[10px] text-slate-400">Tests DC &amp; AC SPD protection</div>
+          </div>
+          <button id="btn-fault-surge" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-500/25 text-amber-200 border border-amber-400/40 hover:bg-amber-500/40 transition">
+            Trigger Surge
+          </button>
+        </div>
+        <div class="flex items-center justify-between text-[10px] text-slate-400">
+          <span>Click blown red SPD in 3D to replace</span>
+          <button id="btn-repair-spd" class="text-cyan-300 hover:underline font-semibold">Reset SPDs</button>
+        </div>
+      </div>
+
+      <!-- Grid Voltage Brownout / Overvoltage Slider -->
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-700/60 space-y-1">
+        <div class="flex justify-between text-[11px]">
+          <span class="font-semibold text-violet-300">Utility Grid Voltage</span>
+          <span id="grid-volt-val" class="mono font-bold text-white">230 V</span>
+        </div>
+        <input id="grid-volt-slider" type="range" min="140" max="280" step="5" value="230" class="w-full" />
+        <div class="text-[10px] text-slate-400">Deye accepts 185V–265V; outside trips ATS</div>
+      </div>
+
+      <!-- Mystery Troubleshooting Challenge -->
+      <div class="p-2 rounded-xl bg-slate-900/75 border border-rose-500/35 space-y-1.5">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-rose-200">Mystery Fault Challenge</span>
+          <button id="btn-mystery-fault" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-rose-500/25 text-rose-200 border border-rose-400/40 hover:bg-rose-500/40 transition">
+            Inject Fault
+          </button>
+        </div>
+        <div id="mystery-status" class="text-[10.5px] text-slate-300 leading-snug">
+          No active mystery fault. Click "Inject Fault" to diagnose a hidden issue!
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Banner -->
+  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-30 pointer-events-none opacity-0 transition-all duration-300 glass px-4 py-2.5 rounded-2xl border border-sky-400/40 text-center max-w-md">
+    <div id="toast-title" class="text-xs font-bold text-sky-300">Notice</div>
+    <div id="toast-msg" class="text-[11px] text-slate-200 mt-0.5">Message</div>
+  </div>
+
+  <!-- Bottom Control Dock -->
+  <div class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 glass rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 max-w-[96vw] overflow-x-auto">
+    <button data-cam="estate" class="cam-btn px-2.5 py-1.5 rounded-xl bg-sky-500/25 text-sky-200 border border-sky-400/40 text-xs font-semibold whitespace-nowrap transition">Estate View</button>
+    <button data-cam="control" class="cam-btn px-2.5 py-1.5 rounded-xl text-slate-300 hover:bg-white/10 text-xs font-semibold whitespace-nowrap transition">Control Room</button>
+    <button data-cam="deye" class="cam-btn px-2.5 py-1.5 rounded-xl text-slate-300 hover:bg-white/10 text-xs font-semibold whitespace-nowrap transition">Deye Close-Up</button>
+    <button data-cam="living" class="cam-btn px-2.5 py-1.5 rounded-xl text-slate-300 hover:bg-white/10 text-xs font-semibold whitespace-nowrap transition">Living &amp; Kitchen</button>
+    <button data-cam="carport" class="cam-btn px-2.5 py-1.5 rounded-xl text-slate-300 hover:bg-white/10 text-xs font-semibold whitespace-nowrap transition">Carport Array</button>
+    <button data-cam="canopy" class="cam-btn px-2.5 py-1.5 rounded-xl text-slate-300 hover:bg-white/10 text-xs font-semibold whitespace-nowrap transition">Under Canopy</button>
+
+    <div class="h-5 w-px bg-slate-700 mx-0.5 shrink-0"></div>
+
+    <button id="btn-autowire" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/25 text-emerald-200 border border-emerald-400/40 hover:bg-emerald-500/40 text-xs font-bold whitespace-nowrap transition">Auto-Wire</button>
+    <button id="btn-clear" class="px-2.5 py-1.5 rounded-xl bg-rose-500/20 text-rose-200 border border-rose-400/35 hover:bg-rose-500/35 text-xs font-semibold whitespace-nowrap transition">Clear</button>
+    <button id="btn-fault-lab" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 text-amber-200 border border-amber-400/35 hover:bg-amber-500/35 text-xs font-semibold whitespace-nowrap transition">Fault Lab</button>
+    <button id="btn-sound" class="px-2.5 py-1.5 rounded-xl bg-slate-800/80 text-slate-200 border border-slate-600/60 hover:bg-slate-700 text-xs font-semibold whitespace-nowrap transition">Sound: ON</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
     // =========================================================================
-    // 1. STATE & GUIDED REFERENCE WIRING PLAN (the engine allows any wiring)
+    // 1. STATE & 22-STEP STANDARD HYBRID WIRING SPECIFICATION
     // =========================================================================
     const REQUIRED_CONNECTIONS = [
       // Phase 1: 51.2V Battery DC Bank -> 125A Breaker & Busbar -> Deye SUN-5K
@@ -34,7 +337,6 @@
       { a: 'grid_brk_out_l', b: 'inv_grid_l', polarity: 'ac_l', role: 'grid_inv_l', phase: 'Phase 3: Utility Grid & 275V AC SPD', title: 'Connect 2P 20A Grid MCB (L) to Deye GRID IN', reason: 'Supplies utility mains power to the Deye hybrid inverter for grid charging and bypass.' },
       { a: 'grid_brk_out_l', b: 'ac_spd_l', polarity: 'ac_l', role: 'ac_spd_l', phase: 'Phase 3: Utility Grid & 275V AC SPD', title: 'Parallel-Tap Grid MCB (L) to 275V AC SPD (L)', reason: 'Shunts utility grid voltage spikes across the Type 2 AC surge protector.' },
       { a: 'grid_brk_out_n', b: 'ac_spd_n', polarity: 'ac_n', role: 'ac_spd_n', phase: 'Phase 3: Utility Grid & 275V AC SPD', title: 'Parallel-Tap Grid MCB (N) to 275V AC SPD (N)', reason: 'Provides full Line-to-Neutral and Neutral-to-Earth AC surge clamping.' },
-      { a: 'inv_pe', b: 'pe_bar_l', polarity: 'pe', role: 'inv_pe', phase: 'Phase 3: Utility Grid & 275V AC SPD', title: 'Earth the Deye Chassis (PE) to Main Earth Busbar', reason: 'Bonds the inverter case so an internal fault cannot leave it live (IEC 60364-5-54).' },
       { a: 'ac_spd_pe', b: 'pe_bar_r', polarity: 'pe', role: 'ac_spd_pe', phase: 'Phase 3: Utility Grid & 275V AC SPD', title: 'Earth 275V AC SPD (PE) to Main Earth Busbar', reason: 'Bonds the AC surge arrestor directly to the main protective earth bar.' },
       { a: 'grid_brk_out_l', b: 'ats_grid_in', polarity: 'ac_l', role: 'ats_grid', phase: 'Phase 3: Utility Grid & 275V AC SPD', title: 'Feed 2P Grid MCB (L) to 63A ATS Grid Input', reason: 'Provides direct utility mains input to the 63A Automatic Transfer Switch.' },
 
@@ -51,13 +353,7 @@
       soundOn: true,
       sunIrradiance: 850,
       gridVoltage: 230,
-      hybridMode: 'ZERO EXPORT', // engine work mode: ZERO EXPORT or SELLING FIRST
-      gridSupplyOn: true,
-      timeScale: 60,
-      blackProbe: null, // engine conductor id, or null for auto
-      pickingProbe: false,
-      shownEvents: 0,
-      snap: null,
+      hybridMode: 'SBU', // SBU or UTI
       atsMode: 'AUTO',   // AUTO, INV, GRID
       deyeCoverOpen: false,
       deyeLcdPage: 0,
@@ -696,9 +992,8 @@
     registerTerminal({ id: 'inv_bat_pos', label: 'Deye BAT (+)',      rating: '51.2V DC • 120A',  polarity: 'pos',    parent: deyeGroup, localPos: new THREE.Vector3(-0.08, -0.52, 0.18), scale: 0.95, component: 'deye' });
     registerTerminal({ id: 'inv_bat_neg', label: 'Deye BAT (-)',      rating: '51.2V DC • 120A',  polarity: 'neg',    parent: deyeGroup, localPos: new THREE.Vector3(0.01,  -0.52, 0.18), scale: 0.95, component: 'deye' });
     registerTerminal({ id: 'inv_bms',     label: 'Deye BMS CAN/485',  rating: 'RJ45 LiFePO4 Comms',polarity: 'com',    parent: deyeGroup, localPos: new THREE.Vector3(0.09,  -0.52, 0.18), scale: 0.80, component: 'deye' });
-    registerTerminal({ id: 'inv_grid_l',  label: 'Deye GRID IN (L+N)',  rating: '230V AC 50Hz',     polarity: 'ac_l',   parent: deyeGroup, localPos: new THREE.Vector3(0.17,  -0.52, 0.18), scale: 0.85, component: 'deye' });
-    registerTerminal({ id: 'inv_load_l',  label: 'Deye LOAD OUT (L+N)', rating: '230V AC Backup',   polarity: 'ac_inv', parent: deyeGroup, localPos: new THREE.Vector3(0.24,  -0.52, 0.18), scale: 0.85, component: 'deye' });
-    registerTerminal({ id: 'inv_pe',      label: 'Deye Chassis Earth (PE)', rating: '⏚ Protective Earth', polarity: 'pe', parent: deyeGroup, localPos: new THREE.Vector3(-0.34, -0.52, 0.18), scale: 0.75, component: 'deye' });
+    registerTerminal({ id: 'inv_grid_l',  label: 'Deye GRID IN (L)',  rating: '230V AC 50Hz',     polarity: 'ac_l',   parent: deyeGroup, localPos: new THREE.Vector3(0.17,  -0.52, 0.18), scale: 0.85, component: 'deye' });
+    registerTerminal({ id: 'inv_load_l',  label: 'Deye LOAD OUT (L)', rating: '230V AC Backup',   polarity: 'ac_inv', parent: deyeGroup, localPos: new THREE.Vector3(0.24,  -0.52, 0.18), scale: 0.85, component: 'deye' });
 
     // Standing Floor-Mounted 5.12kWh Deye LiFePO4 Battery
     const batGroup = new THREE.Group();
@@ -819,7 +1114,7 @@
 
     // Right Bay: Grid 2P 20A 230V AC MCB + 275V AC SPD
     const acProtBox = createProtectionBox(1.35, 2.55, 'AC GRID PROTECTION', '2P 20A 230V AC MCB', '275V AC Type 2 SPD', 0x0284c7, false);
-    registerTerminal({ id: 'grid_brk_out_l', label: 'Grid MCB OUT (L, or L+N cable)', rating: '230V AC 20A', polarity: 'ac_l', parent: acProtBox, localPos: new THREE.Vector3(-0.19, -0.20, 0.18), scale: 0.8, component: 'ac_mcb' });
+    registerTerminal({ id: 'grid_brk_out_l', label: 'Grid MCB OUT (L)', rating: '230V AC 20A', polarity: 'ac_l', parent: acProtBox, localPos: new THREE.Vector3(-0.19, -0.20, 0.18), scale: 0.8, component: 'ac_mcb' });
     registerTerminal({ id: 'grid_brk_out_n', label: 'Grid MCB OUT (N)', rating: 'Neutral Bar', polarity: 'ac_n', parent: acProtBox, localPos: new THREE.Vector3(-0.09, -0.20, 0.18), scale: 0.8, component: 'ac_mcb' });
     registerTerminal({ id: 'ac_spd_l',       label: 'AC SPD (L)',       rating: '275V AC T2',  polarity: 'ac_l', parent: acProtBox, localPos: new THREE.Vector3(0.09,   0.16, 0.18), scale: 0.8, component: 'ac_spd' });
     registerTerminal({ id: 'ac_spd_n',       label: 'AC SPD (N)',       rating: '275V AC T2',  polarity: 'ac_n', parent: acProtBox, localPos: new THREE.Vector3(0.19,   0.16, 0.18), scale: 0.8, component: 'ac_spd' });
@@ -887,9 +1182,9 @@
     atsDial.position.set(0, -0.04, 0.15);
     atsGroup.add(atsDial);
 
-    registerTerminal({ id: 'ats_grid_in',  label: 'ATS Grid Input (L+N)',     rating: 'Utility 230V AC', polarity: 'ac_l',   parent: atsGroup, localPos: new THREE.Vector3(-0.14,  0.24, 0.08), scale: 0.82, component: 'ats' });
-    registerTerminal({ id: 'ats_inv_in',   label: 'ATS Inverter Input (L+N)', rating: 'Deye 230V AC',    polarity: 'ac_inv', parent: atsGroup, localPos: new THREE.Vector3(0.14,   0.24, 0.08), scale: 0.82, component: 'ats' });
-    registerTerminal({ id: 'ats_load_out', label: 'ATS Load Output (L+N)',    rating: 'To Estate Loads', polarity: 'ac_out', parent: atsGroup, localPos: new THREE.Vector3(0.0,   -0.24, 0.08), scale: 0.85, component: 'ats' });
+    registerTerminal({ id: 'ats_grid_in',  label: 'ATS Grid Input (L)',     rating: 'Utility 230V AC', polarity: 'ac_l',   parent: atsGroup, localPos: new THREE.Vector3(-0.14,  0.24, 0.08), scale: 0.82, component: 'ats' });
+    registerTerminal({ id: 'ats_inv_in',   label: 'ATS Inverter Input (L)', rating: 'Deye 230V AC',    polarity: 'ac_inv', parent: atsGroup, localPos: new THREE.Vector3(0.14,   0.24, 0.08), scale: 0.82, component: 'ats' });
+    registerTerminal({ id: 'ats_load_out', label: 'ATS Load Output (L)',    rating: 'To Estate Loads', polarity: 'ac_out', parent: atsGroup, localPos: new THREE.Vector3(0.0,   -0.24, 0.08), scale: 0.85, component: 'ats' });
 
     // =========================================================================
     // 9. 4×450W SOLAR CARPORT (ILLUMINATED UNDER-CANOPY) & PARKED SEDAN
@@ -1270,21 +1565,10 @@
       if (role === 'strip_feed') {
         return [pA, new THREE.Vector3(pA.x, 0.92, zLane), new THREE.Vector3(2.55, 0.92, zLane), new THREE.Vector3(2.55, pB.y, pB.z), pB];
       }
-      if (role === 'load_lamp' || role === 'load_fan' || role === 'load_freezer' || role === 'plug') {
+      if (role === 'load_lamp' || role === 'load_fan' || role === 'load_freezer') {
         return [pA, new THREE.Vector3(pA.x, pA.y + 0.08, pA.z), new THREE.Vector3(pB.x, pB.y + 0.08, pB.z), pB];
       }
-      if (role === 'inv_pe') {
-        return [pA, new THREE.Vector3(pA.x, 1.66, zLane), new THREE.Vector3(pB.x, 1.66, zLane), pB];
-      }
-      // Free-form wire: run along the wall lane when both ends are on the equipment wall,
-      // otherwise lift it clear and drop it to the far terminal.
-      const onWall = p => p.z < -2.0 && p.z > -3.2;
-      if (onWall(pA) && onWall(pB)) {
-        const y = (pA.y + pB.y) / 2 + 0.05;
-        return [pA, new THREE.Vector3(pA.x, y, zLane), new THREE.Vector3(pB.x, y, zLane), pB];
-      }
-      const lift = Math.max(pA.y, pB.y) + 0.35;
-      return [pA, new THREE.Vector3(pA.x, lift, pA.z), new THREE.Vector3(pB.x, lift, pB.z), pB];
+      return [pA, pB];
     }
 
     function addCrimpEnd(pos, dir, colorHex, radius) {
@@ -1343,9 +1627,7 @@
       pulse.visible = false;
       scene.add(pulse);
 
-      const entry = { idA, idB, polarity, role, isArray, mesh, endA, endB, curve, pulse, t: Math.random(), domain: studDomain(idA) };
-      mesh.userData = { type: 'wire', entry };
-      clickableObjects.push(mesh);
+      const entry = { idA, idB, polarity, role, isArray, mesh, endA, endB, curve, pulse, t: Math.random() };
       wireMeshes.push(entry);
       flowPulses.push(entry);
       return entry;
@@ -1359,8 +1641,6 @@
     }
 
     function disposeWire(w) {
-      const ci = clickableObjects.indexOf(w.mesh);
-      if (ci >= 0) clickableObjects.splice(ci, 1);
       [w.mesh, w.endA, w.endB, w.pulse].forEach(o => {
         scene.remove(o);
         o.traverse(n => {
@@ -1376,28 +1656,6 @@
       flowPulses.length = 0;
       state.wires = [];
       state.arrayWires = [];
-      syncEngineWires();
-    }
-
-    /** Send the learner's wiring to the engine (stud wires become conductor wires). */
-    function syncEngineWires() {
-      const all = [...state.wires, ...state.arrayWires];
-      sim.wires = toEngineWires(all);
-      state.plugged = pluggedAppliances(all);
-    }
-
-    function removeWireEntry(entry) {
-      const match = w => (w.a === entry.idA && w.b === entry.idB) || (w.a === entry.idB && w.b === entry.idA);
-      if (entry.isArray) state.arrayWires = state.arrayWires.filter(w => !match(w));
-      else state.wires = state.wires.filter(w => !match(w));
-      disposeWire(entry);
-      wireMeshes.splice(wireMeshes.indexOf(entry), 1);
-      const pi = flowPulses.indexOf(entry);
-      if (pi >= 0) flowPulses.splice(pi, 1);
-      syncEngineWires();
-      sfx.disconnect();
-      showToast('Wire Removed', `${terminals[entry.idA].label} to ${terminals[entry.idB].label}`);
-      updateUI();
     }
 
     function applyArrayPreset(preset) {
@@ -1427,7 +1685,6 @@
         state.arrayWires.push({ a, b, polarity: pol });
         createWireVisual(a, b, pol, 'array', true);
       });
-      syncEngineWires();
       if (pairs.length) sfx.connect(); else sfx.disconnect();
       updateUI();
     }
@@ -1439,7 +1696,6 @@
         createWireVisual(c.a, c.b, c.polarity, c.role, false);
       });
       applyArrayPreset('4S');
-      syncEngineWires();
       state.switches.dcBreaker = true;
       state.switches.pvBreaker = true;
       state.switches.pvRotary = true;
@@ -1447,8 +1703,7 @@
       state.switches.gridBreaker = true;
       sfx.complete();
       updateUI();
-      sim.acknowledge();
-      showToast('Reference Build Loaded', `All ${REQUIRED_CONNECTIONS.length} reference circuits + 4S carport string wired and switched on.`);
+      showToast('System Commissioned', 'All 22 circuits + 4S carport solar string wired and energized!');
     }
 
     // =========================================================================
@@ -1467,16 +1722,6 @@
     }
 
     function handleTerminalClick(ud) {
-      // Multimeter black-probe picking takes precedence over wiring.
-      if (state.pickingProbe) {
-        const c = STUD_CONDUCTORS[ud.id];
-        state.pickingProbe = false;
-        if (!c) { showToast('Black Probe', 'Plug and outlet pins cannot be probed here.'); return; }
-        state.blackProbe = { stud: ud.id, conductor: c[c.length > 1 ? 1 : 0] };
-        syncProbeButton();
-        showToast('Black Probe Placed', `${ud.label}. Hover any terminal to read the voltage against it.`);
-        return;
-      }
       if (!state.selectedTerminalId) {
         state.selectedTerminalId = ud.id;
         selectRing.position.copy(terminals[ud.id].pos);
@@ -1488,51 +1733,56 @@
       const idB = ud.id;
       state.selectedTerminalId = null;
       selectRing.visible = false;
+
       if (idA === idB) { sfx.disconnect(); return; }
 
-      if (hasConn(idA, idB) || hasArrConn(idA, idB)) {
-        sfx.wrong();
-        showToast('Already Wired', 'Click the wire itself to remove it.');
-        return;
-      }
+      const isPanelA = idA.startsWith('p') && idA.length === 4 || idA.startsWith('comb_');
+      const isPanelB = idB.startsWith('p') && idB.length === 4 || idB.startsWith('comb_');
 
-      // Plugs only fit socket outlets: that is mechanical, not a judgement on the learner.
-      const plugA = isPlugSide(idA), plugB = isPlugSide(idB);
-      if (plugA || plugB) {
-        const ok = (OUTLETS.includes(idA) && idB in PLUGS) || (OUTLETS.includes(idB) && idA in PLUGS);
-        if (!ok) {
+      // Under-Canopy Solar Array Manual Wiring
+      if (isPanelA && isPanelB) {
+        if (hasArrConn(idA, idB)) {
           sfx.wrong();
-          showToast('Does Not Fit', 'An appliance plug only goes into a socket outlet on the power strip.');
+          showToast('Already Connected', 'That under-panel MC4 jumper is already installed.');
           return;
         }
-        state.wires.push({ a: idA, b: idB, role: 'plug' });
-        createWireVisual(idA, idB, 'ac_out', 'plug', false);
-        syncEngineWires();
+        const polA = terminals[idA].polarity, polB = terminals[idB].polarity;
+        const combA = idA.startsWith('comb_'), combB = idB.startsWith('comb_');
+        const samePanel = !combA && !combB && idA.slice(0, 2) === idB.slice(0, 2);
+        const badPolarity = (combA || combB) ? polA !== polB : (polA === polB || samePanel);
+        if (badPolarity) {
+          sfx.short();
+          showToast('Short Circuit / Polarity Error!', 'Series: panel (-) to the NEXT panel (+). Combiner: (+) to (+) and (-) to (-). Never a panel to itself.');
+          return;
+        }
+        state.arrayWires.push({ a: idA, b: idB, polarity: polA });
+        createWireVisual(idA, idB, polA, 'array', true);
         sfx.connect();
         updateUI();
         return;
       }
 
-      const isArr = id => /^p\d_[pn]$/.test(id) || id.startsWith('comb_');
-      if (isArr(idA) && isArr(idB)) {
-        state.arrayWires.push({ a: idA, b: idB, polarity: terminals[idA].polarity });
-        createWireVisual(idA, idB, terminals[idA].polarity, 'array', true);
-        syncEngineWires();
-        sfx.connect();
-        updateUI();
-        return;
-      }
-
-      // Any other connection is allowed. The engine works out what it does.
+      // Main System Wiring
       const req = REQUIRED_CONNECTIONS.find(c => (c.a === idA && c.b === idB) || (c.a === idB && c.b === idA));
-      const a = req ? req.a : idA, b = req ? req.b : idB;
-      state.wires.push({ a, b, role: req ? req.role : 'free' });
-      createWireVisual(a, b, terminals[a].polarity, req ? req.role : 'free', false);
-      syncEngineWires();
-      if (!req && state.mode === 'beginner') {
-        showToast('Not in the Guided Plan', 'Wire allowed. Switch on and watch what the system does, or click the wire to remove it.');
+      if (!req) {
+        const polA = terminals[idA].polarity, polB = terminals[idB].polarity;
+        if ((polA === 'pos' && polB === 'neg') || (polA === 'neg' && polB === 'pos')) {
+          sfx.short();
+          showToast('Reverse Polarity Short!', 'Never connect Positive (+) directly to Negative (-).');
+        } else {
+          sfx.wrong();
+          showToast('Invalid Connection', 'Check the guided step or IEC protection path.');
+        }
+        return;
       }
-      if (REQUIRED_CONNECTIONS.every(c => hasConn(c.a, c.b))) sfx.complete();
+      if (hasConn(idA, idB)) {
+        sfx.wrong();
+        showToast('Already Wired', 'This circuit connection is already in place.');
+        return;
+      }
+      state.wires.push({ a: req.a, b: req.b, role: req.role });
+      createWireVisual(req.a, req.b, req.polarity, req.role, false);
+      if (state.wires.length === REQUIRED_CONNECTIONS.length) sfx.complete();
       else sfx.connect();
       updateUI();
     }
@@ -1545,9 +1795,6 @@
       const hits = raycaster.intersectObjects(clickableObjects, false);
       const hit = hits.length ? hits[0].object : null;
       renderer.domElement.style.cursor = hit ? 'pointer' : 'grab';
-      if (hit && hit.userData.type === 'wire') {
-        document.getElementById('mm-label').textContent = 'Wire: click to remove it';
-      }
       if (hit && hit.userData.type === 'terminal') {
         updateMultimeter(hit.userData);
       }
@@ -1572,13 +1819,10 @@
       const ud = hits[0].object.userData;
 
       if (ud.type === 'terminal') {
-        handleTerminalClick(ud);
         updateMultimeter(ud);
-      } else if (ud.type === 'wire') {
-        removeWireEntry(ud.entry);
+        handleTerminalClick(ud);
       } else if (ud.type === 'switch') {
         state.switches[ud.switchKey] = !state.switches[ud.switchKey];
-        pushSwitchesToEngine();
         sfx.select();
         showToast(ud.label, `${ud.label} is now ${state.switches[ud.switchKey] ? 'ON (Closed)' : 'OFF (Open)'}`);
         updateUI();
@@ -1629,130 +1873,94 @@
       return { name: 'Open Circuit', voc: 0, vmp: 0, strings: 0, panelsPerString: 0 };
     }
 
-    // ---------------------------------------------------------------------
-    // Engine coupling. The engine runs a few times a second on accelerated
-    // time; the scene animates every frame from the latest snapshot.
-    // ---------------------------------------------------------------------
-    const ENGINE_PERIOD = 0.25; // real seconds between engine steps
-    let engineAccum = ENGINE_PERIOD;
-    state.plugged = new Set();
-    const LOAD_DEFS = [
-      { id: 'lamp', label: 'Work lamp', watts: 40 },
-      { id: 'fan', label: 'Pedestal fan', watts: 65 },
-      { id: 'freezer', label: 'Chest freezer', watts: 180 },
-    ];
-
-    function pushSwitchesToEngine() {
-      sim.set('dcBreaker', state.switches.dcBreaker);
-      sim.set('pvBreaker', state.switches.pvBreaker);
-      sim.set('gridBreaker', state.switches.gridBreaker);
-      sim.set('pvIsolator', state.switches.pvRotary);
-      sim.set('inverterPower', state.switches.deyePower && !state.faults.deyeSurgeFault);
-      sim.set('gridSupply', state.gridSupplyOn);
-    }
-
-    function runEngine(simDt) {
-      pushSwitchesToEngine();
-      sim.conditions.irradiance = state.sunIrradiance;
-      sim.conditions.gridVoltage = state.gridVoltage;
-      sim.array.modules[0].shade = state.faults.panel1Shaded ? [0.8, 0.8, 0.8] : [0, 0, 0];
-      sim.settings.workMode = state.hybridMode === 'SELLING FIRST' ? 'sellingFirst' : 'zeroExportToLoad';
-      sim.settings.changeoverMode = state.atsMode === 'INV' ? 'inverter' : state.atsMode === 'GRID' ? 'grid' : 'auto';
-      sim.loads = LOAD_DEFS.map(l => ({ ...l, on: state.switches[l.id] && state.plugged.has(l.id) }));
-
-      const snap = sim.step(simDt);
-      state.snap = snap;
-
-      // Breakers the engine tripped are reflected on the 3D levers.
-      state.switches.dcBreaker = sim.switches.dcBreaker;
-      state.switches.pvBreaker = sim.switches.pvBreaker;
-      state.switches.gridBreaker = sim.switches.gridBreaker;
-
-      const e = state.elec;
-      const topo = evaluateArrayTopology();
-      e.topology = topo.name === 'Open Circuit' && state.arrayWires.length ? 'Custom layout' : topo.name;
-      e.pvPower = snap.pv.powerW;
-      e.pvVoltage = snap.pv.powerW > 0 ? snap.pv.point.v : Math.max(0, snap.pv.voc);
-      e.pvCurrent = snap.pv.powerW > 0 ? snap.pv.point.i : 0;
-      e.mpptState = snap.pv.state;
-      e.arrayVoc = snap.pv.voc;
-      e.pvUnderVolt = snap.pv.state === 'below-start';
-      e.battSoc = snap.battery.soc * 100;
-      e.battVoltage = snap.battery.voltage;
-      e.battCurrent = -snap.battery.current; // + = charging, as on the battery display
-      e.gridLive = snap.inverter.gridConnected;
-      e.gridW = snap.inverter.gridW;
-      e.invLive = snap.inverter.outputOn;
-      e.battLow = snap.battery.lowSocLatched;
-      e.bmsComms = snap.battery.bmsComms;
-      const boardLive = snap.ac.dbVoltage > 0;
-      e.atsSource = !boardLive ? 'OFFLINE' : snap.ac.dbFeed === 'inverter' ? 'INVERTER' : 'GRID BYPASS';
-      e.boardVoltage = snap.ac.dbVoltage;
-      e.loads = {};
-      LOAD_DEFS.forEach(l => { e.loads[l.id] = boardLive && state.switches[l.id] && state.plugged.has(l.id) ? l.watts : 0; });
-      e.loadWatts = boardLive ? Object.values(e.loads).reduce((a, b) => a + b, 0) : 0;
-
-      // New engine events become toasts and alarm entries.
-      for (; state.shownEvents < sim.events.length; state.shownEvents++) {
-        const ev = sim.events[state.shownEvents];
-        const f = FAULTS[ev.fault];
-        if (f.severity === 'hazard' || f.severity === 'fault') sfx.short();
-        else if (f.severity === 'warning') sfx.wrong();
-        showToast(f.title, f.consequence);
-      }
-      renderAlarms(snap);
-    }
-
-    function renderAlarms(snap) {
-      const box = document.getElementById('alarm-list');
-      if (!box) return;
-      const key = snap.active.join('|') + (snap.halted ? '#H' : '');
-      if (box.dataset.key === key) return;
-      box.dataset.key = key;
-      box.replaceChildren();
-      document.getElementById('alarm-actions').classList.toggle('hidden', snap.active.length === 0);
-      document.getElementById('btn-reset-hazard').classList.toggle('hidden', !snap.halted);
-      if (!snap.active.length) {
-        box.innerHTML = '<div class="text-[10.5px] text-emerald-300">No active alarms.</div>';
-        return;
-      }
-      const colours = { hazard: 'text-rose-300', fault: 'text-amber-300', warning: 'text-yellow-200', info: 'text-sky-300' };
-      snap.active.forEach(id => {
-        const f = FAULTS[id];
-        const d = document.createElement('details');
-        d.className = 'rounded-lg bg-slate-900/70 border border-slate-700/60 px-2 py-1';
-        const sm = document.createElement('summary');
-        sm.className = `text-[10.5px] font-semibold cursor-pointer ${colours[f.severity]}`;
-        sm.textContent = `${f.severity.toUpperCase()}: ${f.title}`;
-        const p1 = document.createElement('p');
-        p1.className = 'text-[10.5px] text-slate-300 mt-1';
-        p1.textContent = f.consequence;
-        const p2 = document.createElement('p');
-        p2.className = 'text-[10.5px] text-slate-400 mt-1';
-        p2.textContent = `Why: ${f.explanation}`;
-        const p3 = document.createElement('p');
-        p3.className = 'text-[10px] text-slate-500 mt-1 italic';
-        p3.textContent = f.reference;
-        d.append(sm, p1, p2, p3);
-        box.append(d);
-      });
-    }
-
     function stepPhysics(dt) {
-      engineAccum += dt;
-      if (engineAccum >= ENGINE_PERIOD) {
-        runEngine(engineAccum * state.timeScale);
-        engineAccum = 0;
-      }
-      const e = state.elec;
-      const lampW = e.loads?.lamp || 0;
-      const fanW = e.loads?.fan || 0;
-      const fzW = e.loads?.freezer || 0;
-      const running = state.snap?.inverter.state === 'running';
+      const irr = state.sunIrradiance / 1000;
+      const topo = evaluateArrayTopology();
+      state.elec.topology = topo.name;
 
-      // Freezer temperature follows real time (scaled), so it cools while powered.
+      // Partial Shading Factor by Array Topology
+      let shadeFactor = 1.0;
+      if (state.faults.panel1Shaded) {
+        if (topo.name === '4S Series') shadeFactor = 0.22;            // Single shaded panel bottlenecks entire series string
+        else if (topo.name === '2S2P Series-Parallel') shadeFactor = 0.61; // Half array remains unshaded
+        else if (topo.name === '4P Parallel') shadeFactor = 0.80;    // 3 of 4 panels run at 100%
+      }
+
+      const pvWired = hasConn('comb_p', 'pv_brk_in_p') && hasConn('comb_n', 'pv_brk_in_n') &&
+                      hasConn('pv_brk_out_p', 'inv_pv_p') && hasConn('pv_brk_out_n', 'inv_pv_n');
+      const batWired = hasConn('bat_neg', 'bus_in') && hasConn('bus_out', 'inv_bat_neg') &&
+                       hasConn('bat_pos', 'dc_brk_bot') && hasConn('dc_brk_top', 'inv_bat_pos');
+
+      const batReady = batWired && state.switches.dcBreaker;
+      const pvClosed = pvWired && state.switches.pvBreaker && state.switches.pvRotary && irr > 0.01 && topo.voc > 0;
+
+      // Deye SUN-5K-SG03LP1: start-up 125V, MPPT window 150-425V DC
+      const mpptInWindow = topo.voc >= 125 && topo.vmp >= 150 && topo.vmp <= 425;
+      state.elec.arrayVoc = irr > 0.01 ? topo.voc : 0;
+      state.elec.pvUnderVolt = topo.voc > 0 && !mpptInWindow;
+
+      if (pvClosed && mpptInWindow && batReady && state.switches.deyePower && !state.faults.deyeSurgeFault) {
+        state.elec.pvPower = 1800 * irr * shadeFactor;
+        state.elec.pvVoltage = topo.vmp;
+        state.elec.pvCurrent = state.elec.pvPower / Math.max(1, topo.vmp);
+      } else {
+        state.elec.pvPower = 0;
+        state.elec.pvVoltage = pvClosed ? topo.voc : 0;
+        state.elec.pvCurrent = 0;
+      }
+
+      // Utility Grid & Voltage Window Check (185V - 265V)
+      const gridOk = state.switches.gridBreaker && state.gridVoltage >= 185 && state.gridVoltage <= 265;
+      state.elec.gridLive = gridOk;
+
+      // Low-battery cutoff latch: stop discharging at 10%, resume at 20%
+      if (!state.elec.battLow && state.elec.battSoc <= 10) {
+        state.elec.battLow = true;
+        showToast('Low Battery Cutoff', 'Battery at 10%. Deye stops discharging until solar or grid recharges it to 20%.');
+      } else if (state.elec.battLow && state.elec.battSoc >= 20) {
+        state.elec.battLow = false;
+      }
+
+      // Deye Inverter & 63A Automatic Changeover
+      const gridToInv = gridOk && hasConn('grid_brk_out_l', 'inv_grid_l');
+      const deyeActive = state.switches.deyePower && !state.faults.deyeSurgeFault && ((batReady && !state.elec.battLow) || gridToInv);
+      state.elec.invLive = deyeActive;
+      const atsHasInv = deyeActive && hasConn('inv_load_l', 'ats_inv_in');
+      const atsHasGrid = gridOk && hasConn('grid_brk_out_l', 'ats_grid_in');
+
+      let loadSource = 'OFFLINE';
+      if (state.atsMode === 'INV') loadSource = atsHasInv ? 'INVERTER' : 'OFFLINE';
+      else if (state.atsMode === 'GRID') loadSource = atsHasGrid ? 'GRID BYPASS' : 'OFFLINE';
+      else {
+        if (state.hybridMode === 'SBU') loadSource = atsHasInv ? 'INVERTER' : (atsHasGrid ? 'GRID BYPASS' : 'OFFLINE');
+        else loadSource = atsHasGrid ? 'GRID BYPASS' : (atsHasInv ? 'INVERTER' : 'OFFLINE');
+      }
+      state.elec.atsSource = loadSource;
+
+      const stripLive = loadSource !== 'OFFLINE' && hasConn('ats_load_out', 'strip_in');
+      const lampW = (stripLive && hasConn('strip_1', 'lamp_in') && state.switches.lamp) ? 40 : 0;
+      const fanW = (stripLive && hasConn('strip_2', 'fan_in') && state.switches.fan) ? 65 : 0;
+      const fzW = (stripLive && hasConn('strip_3', 'freezer_in') && state.switches.freezer) ? 180 : 0;
+      state.elec.loadWatts = lampW + fanW + fzW;
+
+      // Battery Charge / Discharge Integration
+      // In low-battery state with grid on the Deye GRID port, the inverter passes grid power through
+      const invDrawW = (loadSource === 'INVERTER' && !(state.elec.battLow && gridToInv)) ? state.elec.loadWatts : 0;
+      const gridChgW = (deyeActive && gridToInv && (state.hybridMode === 'UTI' || state.elec.battLow) && state.elec.battSoc < 98) ? 900 : 0;
+
+      // Full battery: curtail PV to what the loads need
+      if (state.elec.battSoc >= 99.9 && state.elec.pvPower > 0) {
+        state.elec.pvPower = Math.min(state.elec.pvPower, invDrawW * 1.06 / 0.96);
+        state.elec.pvCurrent = state.elec.pvPower / Math.max(1, state.elec.pvVoltage);
+      }
+      const netBatW = (state.elec.pvPower * 0.96) + gridChgW - (invDrawW * 1.06);
+      state.elec.battVoltage = 50.4 + (state.elec.battSoc / 100) * 3.6;
+      state.elec.battCurrent = batReady ? netBatW / state.elec.battVoltage : 0;
+      state.elec.battSoc = Math.max(5, Math.min(100, state.elec.battSoc + (state.elec.battCurrent / 100) * dt * 0.45));
+
+      // Freezer Temperature & Appliance Animations
       const targetTemp = fzW > 0 ? -18.0 : 22.0;
-      state.elec.freezerTempC += (targetTemp - state.elec.freezerTempC) * Math.min(1, dt * state.timeScale / 1800);
+      state.elec.freezerTempC += (targetTemp - state.elec.freezerTempC) * Math.min(1, dt * 0.25);
 
       lampBulbMat.emissiveIntensity = lampW > 0 ? 1.8 : 0;
       lampPointLight.intensity = lampW > 0 ? 1.35 : 0;
@@ -1760,7 +1968,7 @@
         fanBladePivot.rotation.z += dt * 16;
         fanOscPivot.rotation.y = Math.sin(performance.now() * 0.0012) * 0.52;
       }
-      if (running) deyeFanPivot.rotation.y += dt * 12;
+      if (deyeActive || state.elec.pvPower > 20) deyeFanPivot.rotation.y += dt * 12;
 
       // Switch Lever Animations & SPD Status Flags
       ['dcBreaker', 'pvBreaker', 'gridBreaker'].forEach(k => {
@@ -1781,12 +1989,11 @@
       spdCartridges.ac.flagMat.color.setHex(state.faults.acSpdBlown ? 0xef4444 : 0x22c55e);
       spdCartridges.ac.flagMat.emissive.setHex(state.faults.acSpdBlown ? 0xef4444 : 0x22c55e);
 
-      // Deye Status LEDs: PV, grid, running, alarm
-      const alarm = state.faults.deyeSurgeFault || !!state.snap?.active.some(id => ['hazard', 'fault'].includes(FAULTS[id].severity));
-      deyeLedMats[0].emissiveIntensity = e.pvPower > 5 ? 1.4 : 0;
-      deyeLedMats[1].emissiveIntensity = e.gridLive ? 1.4 : 0;
-      deyeLedMats[2].emissiveIntensity = running ? 1.4 : 0;
-      deyeLedMats[3].emissiveIntensity = alarm ? 1.8 : 0;
+      // Deye Status LEDs
+      deyeLedMats[0].emissiveIntensity = state.elec.pvPower > 5 ? 1.4 : 0;
+      deyeLedMats[1].emissiveIntensity = gridOk ? 1.4 : 0;
+      deyeLedMats[2].emissiveIntensity = deyeActive ? 1.4 : 0;
+      deyeLedMats[3].emissiveIntensity = state.faults.deyeSurgeFault ? 1.8 : 0;
 
       // Check Mystery Fault Solved
       if (state.faults.mysteryFault) {
@@ -1794,7 +2001,7 @@
         const solved = (mf === 'pvRotary' && state.switches.pvRotary) ||
                        (mf === 'dcBreaker' && state.switches.dcBreaker) ||
                        (mf === 'gridBreaker' && state.switches.gridBreaker) ||
-                       (mf === 'openArray' && sim.measure('comb_p', 'comb_n', 'dc').value > 100);
+                       (mf === 'openArray' && evaluateArrayTopology().voc > 0);  // any complete string clears it
         if (solved) {
           state.faults.mysteryFault = null;
           sfx.complete();
@@ -1804,31 +2011,12 @@
       }
     }
 
-    /** Battery BMS OLED and freezer display: always live, whatever the inverter shows. */
-    function renderSmallDisplays() {
-      const e = state.elec;
-      bmsCtx.fillStyle = '#04121e'; bmsCtx.fillRect(0, 0, 256, 128);
-      bmsCtx.fillStyle = '#22d3ee'; bmsCtx.font = '700 22px JetBrains Mono, monospace'; bmsCtx.textAlign = 'center';
-      bmsCtx.fillText(`5.12kWh ${e.battSoc.toFixed(0)}%`, 128, 46);
-      bmsCtx.fillStyle = '#a7f3d0'; bmsCtx.font = '700 20px JetBrains Mono, monospace';
-      bmsCtx.fillText(`${e.battVoltage.toFixed(2)}V  ${e.battCurrent >= 0 ? '+' : ''}${e.battCurrent.toFixed(1)}A`, 128, 92);
-      bmsTex.needsUpdate = true;
-
-      fzCtx.fillStyle = '#090d16'; fzCtx.fillRect(0, 0, 192, 64);
-      fzCtx.fillStyle = e.freezerTempC < 0 ? '#38bdf8' : '#fbbf24';
-      fzCtx.font = '800 28px JetBrains Mono, monospace'; fzCtx.textAlign = 'center';
-      fzCtx.fillText(`${e.freezerTempC.toFixed(1)}°C`, 96, 42);
-      fzTex.needsUpdate = true;
-    }
-
     function renderDeyeLcd() {
-      renderSmallDisplays();
       const ctx = lcdCtx;
       const e = state.elec;
       ctx.fillStyle = '#071426';
       ctx.fillRect(0, 0, 480, 300);
-      const engAlarm = state.snap?.active.find(id => ['hazard', 'fault'].includes(FAULTS[id].severity));
-      ctx.strokeStyle = state.faults.deyeSurgeFault || engAlarm ? '#ef4444' : '#0ea5e9';
+      ctx.strokeStyle = state.faults.deyeSurgeFault ? '#ef4444' : '#0ea5e9';
       ctx.lineWidth = 6;
       ctx.strokeRect(6, 6, 468, 288);
 
@@ -1843,39 +2031,17 @@
         lcdTex.needsUpdate = true;
         return;
       }
-      if (engAlarm) {
-        // Fault codes are shown as text until confirmed from the Deye manual.
-        const f = FAULTS[engAlarm];
-        ctx.fillStyle = '#ef4444';
-        ctx.font = '800 26px JetBrains Mono, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(state.snap.halted ? 'SYSTEM STOPPED' : 'ALARM', 240, 80);
-        ctx.fillStyle = '#fde047';
-        ctx.font = '600 17px Inter, sans-serif';
-        const words = f.title.split(' ');
-        let line = '', y = 130;
-        words.forEach(w => {
-          if (ctx.measureText(line + w).width > 420) { ctx.fillText(line.trim(), 240, y); line = ''; y += 26; }
-          line += w + ' ';
-        });
-        ctx.fillText(line.trim(), 240, y);
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = '600 14px Inter, sans-serif';
-        ctx.fillText('See the alarm list for the cause', 240, 262);
-        lcdTex.needsUpdate = true;
-        return;
-      }
 
       ctx.fillStyle = '#38bdf8';
       ctx.font = '700 18px JetBrains Mono, monospace';
       ctx.textAlign = 'left';
-      ctx.fillText(`DEYE SUN-5K [${state.snap?.inverter.state.toUpperCase() || 'OFF'}] • PAGE ${state.deyeLcdPage + 1}/3`, 20, 34);
+      ctx.fillText(`DEYE SUN-5K [${state.hybridMode}] • PAGE ${state.deyeLcdPage + 1}/3`, 20, 34);
 
       if (state.deyeLcdPage === 0) {
         // 4-Node Power Flow Diagram
         const nodes = [
           { x: 115, y: 95,  t: 'SOLAR PV', v: `${Math.round(e.pvPower)}W`, c: '#fbbf24' },
-          { x: 365, y: 95,  t: 'GRID',     v: e.gridLive ? `${Math.round(e.gridW || 0)}W` : 'OFF', c: '#a855f7' },
+          { x: 365, y: 95,  t: 'GRID',     v: e.gridLive ? `${state.gridVoltage}V` : 'OFF', c: '#a855f7' },
           { x: 115, y: 225, t: 'BATTERY',  v: `${e.battSoc.toFixed(0)}%`, c: '#34d399' },
           { x: 365, y: 225, t: 'HOME LOAD',v: `${Math.round(e.loadWatts)}W`, c: '#38bdf8' }
         ];
@@ -1897,23 +2063,31 @@
         ctx.fillText(`MPPT1 V: ${e.pvVoltage.toFixed(1)} V   I: ${e.pvCurrent.toFixed(1)} A`, 24, 136);
         ctx.fillText(`SHADE PANEL 1: ${state.faults.panel1Shaded ? '80% SHADED' : 'CLEAR SUN'}`, 24, 184);
         ctx.fillText(`IRRADIANCE: ${state.sunIrradiance} W/m²`, 24, 232);
-        const mpptText = {
-          'tracking': 'MPPT: TRACKING', 'curtailed': 'MPPT: CURTAILED (NO DEMAND)', 'current-limited': 'MPPT: CURRENT LIMIT',
-          'below-start': 'MPPT: BELOW 125V START-UP', 'over-voltage': 'MPPT: PV OVER-VOLTAGE!', 'reverse': 'MPPT: PV REVERSED!', 'no-pv': 'MPPT: NO PV INPUT'
-        }[e.mpptState] || 'MPPT: IDLE';
-        ctx.fillStyle = ['tracking', 'curtailed'].includes(e.mpptState) ? '#34d399' : '#f87171';
-        ctx.fillText(mpptText, 24, 272);
+        ctx.fillStyle = e.pvUnderVolt ? '#f87171' : '#34d399';
+        ctx.fillText(e.pvUnderVolt ? 'MPPT: BELOW 150V, NOT STARTING' : (e.pvPower > 5 ? 'MPPT: TRACKING' : 'MPPT: IDLE'), 24, 272);
       } else {
         ctx.fillStyle = '#34d399'; ctx.font = '700 22px JetBrains Mono, monospace';
         ctx.fillText(`LiFePO4 5.12kWh: ${e.battVoltage.toFixed(2)}V (${e.battSoc.toFixed(1)}%)`, 24, 88);
         ctx.fillStyle = '#e2e8f0';
         ctx.fillText(`BATT NET: ${e.battCurrent >= 0 ? '+' : ''}${e.battCurrent.toFixed(1)} A`, 24, 136);
         ctx.fillText(`ATS OUTPUT: ${e.atsSource}`, 24, 184);
-        ctx.fillText(`BMS LINK: ${e.bmsComms ? 'CAN CONNECTED' : 'OPEN'}`, 24, 232);
-        ctx.fillText(`MODE: ${state.hybridMode}${e.battLow ? '  LOW BATT' : ''}`, 24, 272);
+        ctx.fillText(`BMS LINK: ${hasConn('bat_bms', 'inv_bms') ? 'CAN CONNECTED' : 'OPEN'}`, 24, 232);
       }
       lcdTex.needsUpdate = true;
 
+      // Update Battery BMS OLED & Freezer Display
+      bmsCtx.fillStyle = '#04121e'; bmsCtx.fillRect(0, 0, 256, 128);
+      bmsCtx.fillStyle = '#22d3ee'; bmsCtx.font = '700 22px JetBrains Mono, monospace'; bmsCtx.textAlign = 'center';
+      bmsCtx.fillText(`5.12kWh ${e.battSoc.toFixed(0)}%`, 128, 46);
+      bmsCtx.fillStyle = '#a7f3d0'; bmsCtx.font = '700 20px JetBrains Mono, monospace';
+      bmsCtx.fillText(`${e.battVoltage.toFixed(2)}V  ${e.battCurrent >= 0 ? '+' : ''}${e.battCurrent.toFixed(1)}A`, 128, 92);
+      bmsTex.needsUpdate = true;
+
+      fzCtx.fillStyle = '#090d16'; fzCtx.fillRect(0, 0, 192, 64);
+      fzCtx.fillStyle = e.freezerTempC < 0 ? '#38bdf8' : '#fbbf24';
+      fzCtx.font = '800 28px JetBrains Mono, monospace'; fzCtx.textAlign = 'center';
+      fzCtx.fillText(`${e.freezerTempC.toFixed(1)}°C`, 96, 42);
+      fzTex.needsUpdate = true;
     }
 
     function updateMultimeter(ud) {
@@ -1921,25 +2095,27 @@
       const modeEl = document.getElementById('mm-mode');
       const lblEl = document.getElementById('mm-label');
       lblEl.textContent = ud.label;
-      if (isPlugSide(ud.id)) { modeEl.textContent = 'PLUG'; valEl.textContent = '-- V'; return; }
-      let probe = autoProbe(ud.id);
-      const red = STUD_CONDUCTORS[ud.id]?.[0];
-      if (state.blackProbe && red) {
-        const ac = ['ac', 'earth'].includes(studDomain(ud.id)) && ['ac', 'earth'].includes(studDomain(state.blackProbe.stud));
-        probe = { red, black: state.blackProbe.conductor, mode: ac ? 'ac' : 'dc' };
-        lblEl.textContent = `${ud.label} vs ${terminals[state.blackProbe.stud].label}`;
-      }
-      if (!probe) { modeEl.textContent = 'SIGNAL'; valEl.textContent = 'RJ45 DATA'; return; }
-      const r = sim.measure(probe.red, probe.black, probe.mode);
-      modeEl.textContent = probe.mode === 'ac' ? 'V AC' : 'V DC';
-      valEl.textContent = `${r.value.toFixed(probe.mode === 'ac' ? 1 : 2)} V`;
-      if (r.note) lblEl.textContent += ` (${r.note})`;
-    }
 
-    function syncProbeButton() {
-      const b = document.getElementById('btn-probe');
-      if (!b) return;
-      b.textContent = state.pickingProbe ? 'Click a terminal...' : state.blackProbe ? 'Black probe: SET (reset)' : 'Black probe: AUTO';
+      const e = state.elec;
+      const pvSide = ['panel', 'combiner'].includes(ud.component) || ud.id === 'pv_brk_in_p';
+      const pvLoad = ['pv_brk_out_p', 'pv_spd_p', 'inv_pv_p'].includes(ud.id);
+      if (ud.polarity === 'neg' || ud.polarity === 'pe' || ud.polarity === 'ac_n') {
+        modeEl.textContent = ud.polarity === 'ac_n' ? 'AC N' : 'GND / PE'; valEl.textContent = '0.00 V';
+      } else if (pvSide) {
+        // Array side of the PV MCB: Voc when open, Vmp when the MPPT is drawing power
+        modeEl.textContent = 'DC PV'; valEl.textContent = `${(e.pvPower > 0 ? e.pvVoltage : e.arrayVoc).toFixed(1)} V`;
+      } else if (pvLoad) {
+        modeEl.textContent = 'DC PV'; valEl.textContent = `${e.pvVoltage.toFixed(1)} V`;
+      } else if (ud.polarity === 'pos') {
+        modeEl.textContent = 'DC BATT'; valEl.textContent = `${e.battVoltage.toFixed(2)} V`;
+      } else {
+        modeEl.textContent = 'AC 50Hz';
+        let v = 0;
+        if (ud.polarity === 'ac_l') v = e.gridLive ? state.gridVoltage : 0;
+        else if (ud.polarity === 'ac_inv') v = e.invLive ? 230 : 0;
+        else v = e.atsSource === 'INVERTER' ? 230 : (e.atsSource === 'GRID BYPASS' ? state.gridVoltage : 0);
+        valEl.textContent = `${v}.0 V`;
+      }
     }
 
     const LOAD_LABELS = { lamp: 'Lamp 40W', fan: 'Fan 65W', freezer: 'Freezer 180W' };
@@ -1955,16 +2131,14 @@
     }
 
     function updateUI() {
+      const done = state.wires.length;
       const total = REQUIRED_CONNECTIONS.length;
-      const done = REQUIRED_CONNECTIONS.filter(c => hasConn(c.a, c.b)).length;
-      document.getElementById('step-counter').textContent = done < total ? `Guided plan: ${done} of ${total} done` : `All ${total} guided steps done`;
+      document.getElementById('step-counter').textContent = done < total ? `Step ${done + 1} of ${total}` : 'All 22 Steps Complete ✓';
       document.getElementById('step-pct').textContent = `${Math.round((done / total) * 100)}%`;
       document.getElementById('progress-bar').style.width = `${(done / total) * 100}%`;
 
       const next = REQUIRED_CONNECTIONS.find(c => !hasConn(c.a, c.b));
-      if (state.mode === 'pro') {
-        pulseRingA.visible = false; pulseRingB.visible = false;
-      } else if (next) {
+      if (next && state.mode === 'beginner') {
         document.getElementById('step-phase').textContent = next.phase;
         document.getElementById('step-title').textContent = next.title;
         document.getElementById('step-desc').textContent = next.reason;
@@ -1974,9 +2148,9 @@
       } else {
         pulseRingA.visible = false; pulseRingB.visible = false;
         if (!next) {
-          document.getElementById('step-phase').textContent = 'Reference Build Complete';
-          document.getElementById('step-title').textContent = 'Switch on and commission it';
-          document.getElementById('step-desc').textContent = 'Close the breakers, turn the Deye DC switch on and press the power button. Then try the Fault Lab, rewire the canopy as 2S2P or 4P, or make a deliberate mistake and see what the engine does.';
+          document.getElementById('step-phase').textContent = 'System Commissioned';
+          document.getElementById('step-title').textContent = 'Deye SUN-5K Hybrid Online!';
+          document.getElementById('step-desc').textContent = 'Try Fault Lab for partial shading, surge strikes, and mystery faults. Rewire the canopy as 2S2P or 4P to see why they fall below the Deye 150V MPPT window.';
         }
       }
 
@@ -1986,13 +2160,11 @@
       document.getElementById('tel-load').textContent = `${Math.round(e.loadWatts)} W`;
       document.getElementById('tel-batt-v').textContent = `${e.battVoltage.toFixed(2)} V`;
       document.getElementById('tel-batt-a').textContent = `${e.battCurrent >= 0 ? '+' : ''}${e.battCurrent.toFixed(1)}A • ${e.battSoc.toFixed(1)}%`;
-      document.getElementById('tel-grid').textContent = !state.gridSupplyOn ? 'OUTAGE' : e.gridLive ? `${state.gridVoltage} V` : (state.switches.gridBreaker ? (state.gridVoltage < 185 || state.gridVoltage > 265 ? 'OUT OF RANGE' : 'NOT AT INVERTER') : 'OFFLINE');
-      document.getElementById('tel-grid-sub').textContent = e.gridLive ? `${(e.gridW || 0) >= 0 ? 'Import' : 'Export'} ${Math.abs(Math.round(e.gridW || 0))} W` : '20A AC Breaker';
-      document.getElementById('tel-load-sub').textContent = `${Math.round(e.boardVoltage || 0)}V AC • 50Hz`;
+      document.getElementById('tel-grid').textContent = e.gridLive ? `${state.gridVoltage} V` : (state.switches.gridBreaker ? 'OUT OF RANGE' : 'OFFLINE');
       document.getElementById('tel-ats-source').textContent = e.atsSource;
       document.getElementById('tel-soc-label').textContent = `${e.battSoc.toFixed(1)}%`;
       document.getElementById('tel-soc-bar').style.width = `${e.battSoc}%`;
-      document.getElementById('tel-topology').textContent = e.pvUnderVolt ? `${e.topology.split(' ')[0]} • BELOW START` : e.topology;
+      document.getElementById('tel-topology').textContent = e.pvUnderVolt ? `${e.topology.split(' ')[0]} • BELOW MPPT` : e.topology;
       syncLoadButtons();
 
       const pvSpdOk = hasConn('pv_brk_out_p', 'pv_spd_p') && hasConn('pv_spd_pe', 'pe_bar_l') && !state.faults.pvSpdBlown;
@@ -2033,7 +2205,7 @@
       document.getElementById('mode-beginner').className = 'py-1.5 text-xs font-semibold rounded-lg text-slate-300 hover:text-white transition';
       document.getElementById('step-phase').textContent = 'Pro Sandbox Mode';
       document.getElementById('step-title').textContent = 'Free Wiring & Testing';
-      document.getElementById('step-desc').textContent = 'Guide rings hidden. Wire it from memory, any way you like: the engine shows the real result of every connection.';
+      document.getElementById('step-desc').textContent = 'Guide rings hidden. Wire the 22 circuits from memory in any order; array layout is free under the canopy.';
       updateUI();
     });
 
@@ -2051,7 +2223,7 @@
     });
 
     document.getElementById('btn-mode-ats').addEventListener('click', e => {
-      state.hybridMode = state.hybridMode === 'ZERO EXPORT' ? 'SELLING FIRST' : 'ZERO EXPORT';
+      state.hybridMode = state.hybridMode === 'SBU' ? 'UTI' : 'SBU';
       e.target.textContent = `MODE: ${state.hybridMode}`;
       sfx.select();
     });
@@ -2106,7 +2278,7 @@
         state.faults.pvSpdBlown = true;
         state.faults.acSpdBlown = true;
         sfx.short();
-        showToast('Surge Clamped by SPDs!', 'DC & AC SPDs absorbed the lightning surge and turned RED—Deye inverter saved!');
+        showToast('Surge Clamped by SPDs!', 'DC & AC SPDs absorbed the lightning surge and turned RED. Deye inverter saved!');
       } else {
         state.faults.deyeSurgeFault = true;
         sfx.short();
@@ -2128,7 +2300,7 @@
     });
 
     document.getElementById('btn-mystery-fault').addEventListener('click', () => {
-      if (!REQUIRED_CONNECTIONS.every(c => hasConn(c.a, c.b))) autoWireAll();
+      if (state.wires.length < REQUIRED_CONNECTIONS.length) autoWireAll();
       const pool = ['pvRotary', 'dcBreaker', 'gridBreaker', 'openArray'];
       const pick = pool[Math.floor(Math.random() * pool.length)];
       state.faults.mysteryFault = pick;
@@ -2136,41 +2308,9 @@
       if (pick === 'dcBreaker') state.switches.dcBreaker = false;
       if (pick === 'gridBreaker') state.switches.gridBreaker = false;
       if (pick === 'openArray') applyArrayPreset('CLEAR');
-      pushSwitchesToEngine();
       sfx.wrong();
       document.getElementById('mystery-status').textContent = 'ACTIVE MYSTERY FAULT: Inspect switches, breakers, and under-canopy array wiring!';
       showToast('Mystery Fault Injected!', 'Use telemetry & multimeter to find and fix the hidden issue.');
-    });
-
-    document.getElementById('btn-probe').addEventListener('click', () => {
-      if (state.blackProbe || state.pickingProbe) { state.blackProbe = null; state.pickingProbe = false; }
-      else state.pickingProbe = true;
-      syncProbeButton();
-      sfx.select();
-    });
-    document.getElementById('btn-outage').addEventListener('click', e => {
-      state.gridSupplyOn = !state.gridSupplyOn;
-      e.target.textContent = state.gridSupplyOn ? 'Supply ON' : 'OUTAGE';
-      e.target.className = state.gridSupplyOn
-        ? 'px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-600 transition'
-        : 'px-2.5 py-1 rounded-lg text-[10px] font-bold bg-rose-500 text-slate-950 transition';
-      sfx.select();
-    });
-    const SPEEDS = [1, 60, 600];
-    document.getElementById('btn-speed').addEventListener('click', e => {
-      state.timeScale = SPEEDS[(SPEEDS.indexOf(state.timeScale) + 1) % SPEEDS.length];
-      e.target.textContent = `Time: ${state.timeScale}×`;
-      sfx.select();
-    });
-    document.getElementById('btn-ack').addEventListener('click', () => {
-      sim.acknowledge();
-      sfx.select();
-      showToast('Alarms Acknowledged', 'Faults clear if their cause is gone. Tripped breakers must be closed again by hand.');
-    });
-    document.getElementById('btn-reset-hazard').addEventListener('click', () => {
-      sim.resetScenario();
-      sfx.select();
-      showToast('Simulation Restarted', 'Remove the dangerous wire first, or it will happen again.');
     });
 
     window.addEventListener('resize', () => {
@@ -2211,10 +2351,10 @@
       // Animate Live Power Flow Pulses along Active Wires
       flowPulses.forEach(p => {
         let active = false;
-        const spd = p.role && p.role.includes('spd');
-        if (p.domain === 'pv' && !spd && state.elec.pvPower > 5) active = true;
-        else if (p.domain === 'battery' && Math.abs(state.elec.battCurrent) > 0.2) active = true;
-        else if (p.domain === 'ac' && !spd && (state.elec.loadWatts > 0 || Math.abs(state.elec.gridW || 0) > 5)) active = true;
+        if (p.isArray && state.elec.pvPower > 5) active = true;
+        else if (p.role && p.role.startsWith('pv_') && !p.role.includes('spd') && state.elec.pvPower > 5) active = true;
+        else if (p.role && p.role.startsWith('dc_') && Math.abs(state.elec.battCurrent) > 0.2) active = true;
+        else if (p.role && (p.role.startsWith('ats_') || p.role === 'strip_feed' || p.role.startsWith('load_')) && state.elec.loadWatts > 0) active = true;
 
         p.pulse.visible = active;
         if (active) {
@@ -2234,16 +2374,9 @@
       renderer.render(scene, camera);
     }
 
-    // Hook for scripted checks and a future keyboard wiring panel: click a terminal by id.
-    window.scene3d = {
-      clickTerminal: id => handleTerminalClick(terminals[id].hitbox.userData),
-      hover: id => updateMultimeter(terminals[id].hitbox.userData),
-      state,
-    };
-
-    syncEngineWires();
-    pushSwitchesToEngine();
-    runEngine(0.25);
     updateUI();
     renderDeyeLcd();
     animate();
+  </script>
+</body>
+</html>

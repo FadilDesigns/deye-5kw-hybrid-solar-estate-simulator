@@ -88,7 +88,7 @@ export class Circuit {
     const hasNonlinear = this.elements.some((e) => e.kind === 'N');
     let x: Float64Array = new Float64Array(size);
     let converged = false;
-    let iter = 0;
+    let iter: number;
 
     for (iter = 1; iter <= maxIter; iter++) {
       const A = new Float64Array(size * size);
