@@ -12,7 +12,7 @@ const n = (v: number, d = 0) => {
 };
 const STATE = { off: 'Off', starting: 'Starting', running: 'Running', fault: 'Fault' };
 const PV_STATE: Record<Snapshot['pv']['state'], string> = {
-  'no-pv': 'no input', 'below-start': 'too low', tracking: 'tracking', 'current-limited': 'current limit',
+  'no-pv': 'idle', 'below-start': 'too low', tracking: 'tracking', 'current-limited': 'current limit',
   curtailed: 'held back', 'over-voltage': 'too high', reverse: 'reversed',
 };
 export const clock = (hour: number) => `${String(Math.floor(hour) % 24).padStart(2, '0')}:${String(Math.floor((hour % 1) * 60)).padStart(2, '0')}`;

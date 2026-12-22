@@ -49,7 +49,7 @@ export class SiteScene {
     if (missing.length) throw new Error(`No 3D stud for ${missing.map((t) => t.id).join(', ')}`);
 
     this.selection = ring(0xffffff, 0.034, 0.05);
-    this.cursor = ring(0x1c1f1e, 0.052, 0.064);
+    this.cursor = ring(0x8cc4ff, 0.054, 0.066);
     this.guides = [ring(0xf2c81f, 0.038, 0.056), ring(0xf2c81f, 0.038, 0.056)];
     this.probeMarks = { red: probe(0xc4261d), black: probe(0x1c1f1e) };
     scene.add(this.selection, this.cursor, ...this.guides, this.probeMarks.red, this.probeMarks.black);
@@ -211,6 +211,14 @@ function ring(color: number, inner: number, outer: number): THREE.Mesh {
     new THREE.RingGeometry(inner, outer, 32),
     new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, depthTest: false, transparent: true, toneMapped: false }),
   );
+  // Dark edge, so the ring shows on pale boards as well as on black housings.
+  const edge = new THREE.Mesh(
+    new THREE.RingGeometry(inner - 0.005, outer + 0.005, 32),
+    new THREE.MeshBasicMaterial({ color: 0x101514, side: THREE.DoubleSide, depthTest: false, transparent: true, toneMapped: false }),
+  );
+  edge.renderOrder = 9;
+  edge.userData = { mark: true };
+  m.add(edge);
   m.renderOrder = 10;
   m.visible = false;
   m.userData = { mark: true, size: 1 };

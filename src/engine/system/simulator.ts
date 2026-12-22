@@ -574,7 +574,8 @@ export class Simulator {
         lossesW: lossW,
         gridConnected,
       },
-      pv: pv ?? { state: 'no-pv', point: { v: 0, i: 0, p: 0 }, voc: 0, available: 0, powerW: 0 },
+      // A stopped plant delivers nothing, but its string is still live.
+      pv: pv && !this.halted ? pv : { state: 'no-pv', point: { v: pv?.voc ?? 0, i: 0, p: 0 }, voc: pv?.voc ?? 0, available: 0, powerW: 0 },
       battery: {
         soc: this.pack.state.soc,
         voltage: this.pack.state.bmsOpen ? 0 : v,

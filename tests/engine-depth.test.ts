@@ -249,3 +249,19 @@ describe('event log', () => {
     expect(logged()).toBe(2);
   });
 });
+
+describe('after a danger', () => {
+  it('shows no power flowing anywhere, while the string stays live', () => {
+    const sim = new Simulator();
+    for (const [a, b] of referenceWiring('4S')) sim.connect(a, b);
+    Object.assign(sim.switches, { dcBreaker: true, pvBreaker: true, gridBreaker: true, pvIsolator: true, inverterPower: true });
+    for (let k = 0; k < 8; k++) sim.step(15);
+    expect(sim.last!.pv.powerW).toBeGreaterThan(100);
+    sim.connect('inv_load_l', 'gmcb_out_l');
+    for (let k = 0; k < 3; k++) sim.step(15);
+    const s = sim.last!;
+    expect(s.halted).toBe(true);
+    expect([s.pv.powerW, s.battery.powerW, s.inverter.loadW, s.inverter.gridW].map(Math.abs)).toEqual([0, 0, 0, 0]);
+    expect(s.pv.voc).toBeGreaterThan(100);
+  });
+});
