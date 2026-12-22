@@ -1,5 +1,7 @@
 # Learning blueprint (phase 1)
 
+> **Status, 22 December 2026.** Built: Explore (free building), Guided S1 to S3, Diagnose S7 to S9, four hint tiers, predict-observe-explain, a score and a debrief. Not built: S4 to S6, Solo mode with the rubric below, the commissioning instruments, and export of the learning record. No learner has tested any of it yet.
+
 This is the learning design the simulator is being built to. It is written before the 3D interface so the interface serves the outcomes, not the other way round.
 
 ## Design principles
@@ -46,7 +48,7 @@ S3 came from the engine, not from the design team: with the generic 450 W module
 3. **Specific:** "Your string gives about 99 V. The inverter needs at least 125 V to start."
 4. **Worked step:** shows the reference wiring for that part only.
 
-Each hint used lowers the scenario score and is recorded.
+Each hint used lowers the scenario score and is recorded. The hint texts in the product are in `src/learn/scenarios.ts`; the ones above are examples.
 
 ## Assessment rubric (Solo mode)
 
@@ -59,7 +61,7 @@ Each hint used lowers the scenario score and is recorded.
 
 ## Data captured
 
-xAPI statements (planned, phase 4): connected/disconnected wire, switched device, predicted value, measured value, hint used, fault raised, scenario completed. This allows learning analytics without storing personal data in the simulator.
+xAPI statements (export planned, phase 4): connected/disconnected wire, switched device, predicted value, measured value, hint used, fault raised, scenario completed. Today the runner records predictions, readings, answers, hints, faults and completed steps in memory, and the record is lost when the page closes. This allows learning analytics without storing personal data in the simulator.
 
 ## Evaluation plan
 
